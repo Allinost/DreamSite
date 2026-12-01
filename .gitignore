@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.local
+.DS_Store
+Thumbs.db
+.vite/
+.turbo/
+.visual/
+backend/bin/
+business/orders/*/assets/generated/
+business/orders/*/dist/

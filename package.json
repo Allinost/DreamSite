@@ -1,0 +1,33 @@
+{
+  "name": "dreamsite",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "frontend/*",
+    "template"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @dreamsite/template",
+    "build": "npm run build -w @dreamsite/template",
+    "preview": "npm run preview -w @dreamsite/template",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "test": "vitest run",
+    "test:go": "go -C backend test ./...",
+    "check": "npm run typecheck && npm run lint && npm run test && npm run test:go && npm run build",
+    "api": "go -C backend run ./cmd/api",
+    "api:build": "go -C backend build -o ./bin/api ./cmd/api",
+    "order:new": "node business/scripts/new-order.mjs",
+    "order:validate": "node business/scripts/validate-order.mjs",
+    "orders:check": "node business/scripts/check-orders.mjs",
+    "visual:check": "node scripts/visual-check.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "playwright-core": "^1.65.1",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

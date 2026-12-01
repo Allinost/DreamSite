@@ -1,0 +1,35 @@
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: dreamsite-api
+    restart: unless-stopped
+    environment:
+      DS_ADDR: ":8080"
+      DS_ENV: production
+      DS_SITE_SLUG: hikari-demo
+      DS_ALLOWED_ORIGINS: ${DS_ALLOWED_ORIGINS:-https://dreamsite.example.com}
+      DS_ADMIN_TOKEN: ${DS_ADMIN_TOKEN:-}
+      DS_SECRET_KEY: ${DS_SECRET_KEY:-}
+      DATABASE_URL: ${DATABASE_URL:-}
+      AI_PROVIDER: ${AI_PROVIDER:-new-api}
+      AI_BASE_URL: ${AI_BASE_URL:-http://NewAPI:3000/v1}
+      AI_MODEL: "${AI_MODEL:-DeepSeek V4.1Flash}"
+      AI_API_KEY: ${NEW_API_API_KEY:-}
+      AI_PLATFORM_BINDING_NAME: ${AI_PLATFORM_BINDING_NAME:-platform-default}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-bge-m3}
+      EMBEDDING_DIM: ${EMBEDDING_DIM:-1024}
+    ports:
+      - "8080:8080"
+    networks:
+      - default
+      - 1panel-network
+
+networks:
+  default:
+  # Existing network managed by 1Panel. The New API container must be attached
+  # to the same network and its service/container name must resolve as "NewAPI".
+  1panel-network:
+    external: true

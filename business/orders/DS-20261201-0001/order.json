@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "orderNo": "DS-20261201-0001",
+  "status": "draft",
+  "customer": {
+    "displayName": "",
+    "contact": ""
+  },
+  "site": {
+    "slug": "hikari",
+    "name": "光之间",
+    "domain": "",
+    "locale": "zh-CN",
+    "timezone": "Asia/Shanghai"
+  },
+  "plan": "standard",
+  "modules": [
+    "chat",
+    "social-feed",
+    "games"
+  ],
+  "features": {
+    "guestAccess": false,
+    "push": false,
+    "analytics": true
+  },
+  "ai": {
+    "provider": "site-default",
+    "byok": false,
+    "monthlyTokenCap": 3000000
+  },
+  "contentRating": "all-ages",
+  "ip": {
+    "nonOfficialDisclaimer": true,
+    "licenseConfirmed": false,
+    "takedownContact": ""
+  },
+  "dates": {
+    "createdAt": "2026-12-01",
+    "dueAt": "",
+    "deliveredAt": null
+  },
+  "delivery": {
+    "mode": "hosted",
+    "region": "us",
+    "backup": "daily",
+    "maintenanceUntil": ""
+  }
+}

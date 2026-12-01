@@ -1,0 +1,8 @@
+.api-quota {
+  --quota-ink: var(--ds-color-text);
+  --quota-muted: var(--ds-color-text-muted);
+  --quota-accent: var(--ds-color-brand);
+  --quota-line: var(--ds-color-border);
+  --quota-soft: color-mix(in srgb, var(--ds-color-brand) 7%, var(--ds-color-bg));
+  --quota-radius: var(--ds-radius-md);
+}

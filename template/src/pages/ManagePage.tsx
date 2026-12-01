@@ -1,0 +1,529 @@
+import { Badge, Button, cn, PageFrame } from '@dreamsite/baseline';
+import {
+  CheckCircle2,
+  Database,
+  KeyRound,
+  Loader2,
+  PlugZap,
+  RefreshCw,
+  Save,
+  ShieldCheck,
+  XCircle,
+} from 'lucide-react';
+import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { IdentityPanel } from './IdentityPanel';
+
+const API_BASE = import.meta.env.VITE_API_BASE ?? '';
+const ADMIN_TOKEN_KEY = 'dreamsite.adminToken';
+
+interface SettingsResponse {
+  site: string;
+  provider: string;
+  baseUrl: string;
+  model: string;
+  hasApiKey: boolean;
+  apiKeyLast4: string;
+  quotaMode: string;
+  hasSystemToken: boolean;
+  systemTokenLast4: string;
+  newApiUserId: string;
+  configured: boolean;
+  updatedAt: string;
+}
+
+interface TestResponse {
+  ok: boolean;
+  statusCode?: number;
+  modelCount?: number;
+  models?: string[];
+  error?: string;
+}
+
+type Status = { tone: 'info' | 'success' | 'error'; text: string } | null;
+
+const providers = [
+  { value: 'new-api', label: 'New API（默认）' },
+  { value: 'openai-compatible', label: 'OpenAI-compatible' },
+  { value: 'ollama', label: 'Ollama' },
+];
+
+const fieldClass =
+  'mt-1.5 w-full rounded-[var(--ds-radius-md)] border border-[var(--ds-color-border)] bg-[var(--ds-color-bg)] px-3 py-2.5 text-sm text-[var(--ds-color-text)] outline-none transition placeholder:text-[var(--ds-color-text-muted)] focus:border-[var(--ds-color-brand)]';
+
+async function readError(response: Response): Promise<string> {
+  try {
+    const data = (await response.json()) as { error?: { message?: string }; message?: string };
+    return data.error?.message ?? data.message ?? `HTTP ${response.status}`;
+  } catch {
+    return `HTTP ${response.status}`;
+  }
+}
+
+export function ManagePage() {
+  const [token, setToken] = useState(() => {
+    if (typeof window === 'undefined') {
+      return '';
+    }
+
+    return (
+      sessionStorage.getItem(ADMIN_TOKEN_KEY) ?? (import.meta.env.DEV ? 'dev-admin-token' : '')
+    );
+  });
+  const [provider, setProvider] = useState('new-api');
+  const [baseUrl, setBaseUrl] = useState('http://NewAPI:3000/v1');
+  const [model, setModel] = useState('DeepSeek V4.1Flash');
+  const [apiKey, setApiKey] = useState('');
+  const [clearApiKey, setClearApiKey] = useState(false);
+  const [quotaMode, setQuotaMode] = useState('key');
+  const [newApiUserId, setNewApiUserId] = useState('');
+  const [systemToken, setSystemToken] = useState('');
+  const [clearSystemToken, setClearSystemToken] = useState(false);
+  const [current, setCurrent] = useState<SettingsResponse | null>(null);
+  const [status, setStatus] = useState<Status>(null);
+  const [loading, setLoading] = useState<'load' | 'save' | 'test' | null>(null);
+  const [testResult, setTestResult] = useState<TestResponse | null>(null);
+
+  const request = useCallback(
+    async (path: string, init?: RequestInit) => {
+      const response = await fetch(`${API_BASE}${path}`, {
+        ...init,
+        headers: {
+          'content-type': 'application/json',
+          'X-Admin-Token': token,
+          ...init?.headers,
+        },
+      });
+
+      if (!response.ok) {
+        throw new Error(await readError(response));
+      }
+
+      return (await response.json()) as unknown;
+    },
+    [token],
+  );
+
+  const loadSettings = useCallback(async () => {
+    if (!token.trim()) {
+      setStatus({ tone: 'info', text: '先填写管理令牌，再读取配置。' });
+      return;
+    }
+
+    setLoading('load');
+    setStatus(null);
+
+    try {
+      sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+      const data = (await request('/api/v1/admin/ai-settings')) as SettingsResponse;
+      setCurrent(data);
+
+      if (data.configured) {
+        setProvider(data.provider || 'new-api');
+        setBaseUrl(data.baseUrl || '');
+        setModel(data.model || '');
+        setQuotaMode(data.quotaMode || 'key');
+        setNewApiUserId(data.newApiUserId || '');
+      }
+
+      setStatus({
+        tone: 'success',
+        text: data.configured ? '已读取当前配置。' : '还没有保存过配置，填写后保存即可。',
+      });
+    } catch (error) {
+      setStatus({ tone: 'error', text: error instanceof Error ? error.message : '读取失败' });
+    } finally {
+      setLoading(null);
+    }
+  }, [request, token]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: load once with the initial admin token
+  useEffect(() => {
+    void loadSettings();
+  }, []);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setLoading('save');
+    setStatus(null);
+    setTestResult(null);
+
+    try {
+      sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+      const data = (await request('/api/v1/admin/ai-settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          provider,
+          baseUrl,
+          model,
+          apiKey,
+          clearApiKey,
+          quotaMode,
+          newApiUserId,
+          systemToken,
+          clearSystemToken,
+        }),
+      })) as SettingsResponse;
+
+      setCurrent(data);
+      setApiKey('');
+      setClearApiKey(false);
+      setSystemToken('');
+      setClearSystemToken(false);
+      setStatus({ tone: 'success', text: '配置已保存。下一次对话会使用新的供应商。' });
+    } catch (error) {
+      setStatus({ tone: 'error', text: error instanceof Error ? error.message : '保存失败' });
+    } finally {
+      setLoading(null);
+    }
+  }
+
+  async function testConnection() {
+    setLoading('test');
+    setStatus(null);
+    setTestResult(null);
+
+    try {
+      sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+      const data = (await request('/api/v1/admin/ai-settings/test', {
+        method: 'POST',
+        body: JSON.stringify({
+          provider,
+          baseUrl,
+          model,
+          apiKey,
+          clearApiKey: false,
+        }),
+      })) as TestResponse;
+
+      setTestResult(data);
+
+      if (data.ok) {
+        setStatus({ tone: 'success', text: `连接成功，找到 ${data.modelCount ?? 0} 个模型。` });
+      } else {
+        setStatus({ tone: 'error', text: data.error ?? '连接失败' });
+      }
+    } catch (error) {
+      setStatus({ tone: 'error', text: error instanceof Error ? error.message : '连接失败' });
+    } finally {
+      setLoading(null);
+    }
+  }
+
+  return (
+    <PageFrame
+      eyebrow="ADMIN"
+      title="管理 AI 供应商"
+      description="调整当前站点的 AI 供应商地址、模型与密钥。保存后，Go 后端会在下一次对话时使用新配置；密钥加密存储，不会回显明文。"
+    >
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(300px,0.8fr)]">
+        <form onSubmit={save} className="ds-surface rounded-[var(--ds-radius-lg)] p-5 sm:p-7">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="ds-display text-lg font-semibold text-[var(--ds-color-text)]">
+              供应商配置
+            </h2>
+            <Badge variant={current?.configured ? 'success' : 'outline'}>
+              {current?.configured ? '已配置' : '未配置'}
+            </Badge>
+          </div>
+
+          <div className="mt-5 space-y-4">
+            <label className="block text-xs text-[var(--ds-color-text-muted)]">
+              管理令牌
+              <input
+                className={fieldClass}
+                type="password"
+                value={token}
+                onChange={(event) => setToken(event.target.value)}
+                placeholder="DS_ADMIN_TOKEN"
+                autoComplete="off"
+              />
+              <span className="mt-1 block text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
+                开发环境默认 `dev-admin-token`；生产请在服务端设置 `DS_ADMIN_TOKEN`。
+              </span>
+            </label>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                供应商
+                <select
+                  className={fieldClass}
+                  value={provider}
+                  onChange={(event) => setProvider(event.target.value)}
+                >
+                  {providers.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                模型
+                <input
+                  className={fieldClass}
+                  value={model}
+                  onChange={(event) => setModel(event.target.value)}
+                  placeholder="DeepSeek V4.1Flash"
+                />
+              </label>
+            </div>
+
+            <label className="block text-xs text-[var(--ds-color-text-muted)]">
+              供应商地址
+              <input
+                className={fieldClass}
+                value={baseUrl}
+                onChange={(event) => setBaseUrl(event.target.value)}
+                placeholder="http://NewAPI:3000/v1"
+              />
+              <span className="mt-1 block text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
+                1panel-network 内用容器名；本地调试可用 `http://localhost:3000/v1`。
+              </span>
+            </label>
+
+            <label className="block text-xs text-[var(--ds-color-text-muted)]">
+              API Key
+              <input
+                className={fieldClass}
+                type="password"
+                value={apiKey}
+                onChange={(event) => setApiKey(event.target.value)}
+                placeholder={
+                  current?.hasApiKey
+                    ? `已保存（末四位 ${current.apiKeyLast4}），留空保持不变`
+                    : '输入 New API / OpenAI-compatible Key'
+                }
+                autoComplete="new-password"
+              />
+            </label>
+
+            {current?.hasApiKey ? (
+              <label className="inline-flex items-center gap-2 text-[11px] text-[var(--ds-color-text-muted)]">
+                <input
+                  type="checkbox"
+                  checked={clearApiKey}
+                  onChange={(event) => setClearApiKey(event.target.checked)}
+                  className="size-3.5 accent-[var(--ds-color-brand)]"
+                />
+                清除已保存的 API Key
+              </label>
+            ) : null}
+
+            <div className="rounded-[var(--ds-radius-md)] border border-dashed border-[var(--ds-color-border)] p-3">
+              <p className="text-[11px] font-medium text-[var(--ds-color-text)]">API 余量查询</p>
+              <p className="mt-1 text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
+                模型 Key 用于对话；账户总余额需要 New API 的「系统访问令牌 + 用户 ID」，不是 sk-...
+                Key。
+              </p>
+
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                  查询模式
+                  <select
+                    className={fieldClass}
+                    value={quotaMode}
+                    onChange={(event) => setQuotaMode(event.target.value)}
+                  >
+                    <option value="key">模型 Key 余量</option>
+                    <option value="account">账户总余额</option>
+                  </select>
+                </label>
+                <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                  New API 用户 ID
+                  <input
+                    className={fieldClass}
+                    value={newApiUserId}
+                    onChange={(event) => setNewApiUserId(event.target.value)}
+                    placeholder="账户模式必填"
+                  />
+                </label>
+              </div>
+
+              <label className="mt-3 block text-xs text-[var(--ds-color-text-muted)]">
+                系统访问令牌
+                <input
+                  className={fieldClass}
+                  type="password"
+                  value={systemToken}
+                  onChange={(event) => setSystemToken(event.target.value)}
+                  placeholder={
+                    current?.hasSystemToken
+                      ? `已保存（末四位 ${current.systemTokenLast4}），留空保持不变`
+                      : '账户模式必填，例如 nap_...'
+                  }
+                  autoComplete="new-password"
+                />
+              </label>
+
+              {current?.hasSystemToken ? (
+                <label className="mt-2 inline-flex items-center gap-2 text-[11px] text-[var(--ds-color-text-muted)]">
+                  <input
+                    type="checkbox"
+                    checked={clearSystemToken}
+                    onChange={(event) => setClearSystemToken(event.target.checked)}
+                    className="size-3.5 accent-[var(--ds-color-brand)]"
+                  />
+                  清除已保存的系统访问令牌
+                </label>
+              ) : null}
+            </div>
+          </div>
+
+          {status ? (
+            <div
+              className={cn(
+                'mt-5 flex items-start gap-2 rounded-[var(--ds-radius-md)] border px-3 py-2.5 text-[11px] leading-5',
+                status.tone === 'success' &&
+                  'border-[var(--ds-color-success)]/30 text-[var(--ds-color-success)]',
+                status.tone === 'error' &&
+                  'border-[var(--ds-color-danger)]/30 text-[var(--ds-color-danger)]',
+                status.tone === 'info' &&
+                  'border-[var(--ds-color-border)] text-[var(--ds-color-text-muted)]',
+              )}
+            >
+              {status.tone === 'success' ? (
+                <CheckCircle2 className="mt-0.5 size-3.5 shrink-0" />
+              ) : status.tone === 'error' ? (
+                <XCircle className="mt-0.5 size-3.5 shrink-0" />
+              ) : (
+                <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
+              )}
+              {status.text}
+            </div>
+          ) : null}
+
+          <div className="mt-6 flex flex-wrap gap-2 border-t border-[var(--ds-color-border)] pt-5">
+            <Button type="submit" disabled={loading !== null}>
+              {loading === 'save' ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Save className="size-4" />
+              )}
+              保存配置
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={testConnection}
+              disabled={loading !== null}
+            >
+              {loading === 'test' ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <PlugZap className="size-4" />
+              )}
+              测试连接
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={loadSettings}
+              disabled={loading !== null}
+            >
+              {loading === 'load' ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <RefreshCw className="size-4" />
+              )}
+              重新读取
+            </Button>
+          </div>
+        </form>
+
+        <div className="space-y-4">
+          <div className="ds-surface rounded-[var(--ds-radius-lg)] p-5">
+            <p className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-[0.24em] text-[var(--ds-color-text-muted)]">
+              <KeyRound className="size-3 text-[var(--ds-color-brand)]" />
+              CURRENT
+            </p>
+            <dl className="mt-4 space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--ds-color-text-muted)]">站点</dt>
+                <dd className="font-mono text-[var(--ds-color-text)]">{current?.site ?? '-'}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--ds-color-text-muted)]">供应商</dt>
+                <dd className="text-[var(--ds-color-text)]">{current?.provider ?? provider}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--ds-color-text-muted)]">模型</dt>
+                <dd className="text-right text-[var(--ds-color-text)]">
+                  {current?.model ?? model}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--ds-color-text-muted)]">API Key</dt>
+                <dd className="text-[var(--ds-color-text)]">
+                  {current?.hasApiKey ? `已保存 · ····${current.apiKeyLast4}` : '未保存'}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--ds-color-text-muted)]">更新于</dt>
+                <dd className="text-right text-[var(--ds-color-text-muted)]">
+                  {current?.updatedAt && !current.updatedAt.startsWith('0001-')
+                    ? new Intl.DateTimeFormat('zh-CN', {
+                        dateStyle: 'short',
+                        timeStyle: 'short',
+                      }).format(new Date(current.updatedAt))
+                    : '-'}
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          <div className="ds-surface rounded-[var(--ds-radius-lg)] p-5">
+            <p className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-[0.24em] text-[var(--ds-color-text-muted)]">
+              <Database className="size-3 text-[var(--ds-color-brand)]" />
+              STORAGE
+            </p>
+            <p className="mt-3 text-[11px] leading-6 text-[var(--ds-color-text-muted)]">
+              配置写入 PostgreSQL 的 `site_ai_settings`，密钥加密后存于 `ai_bindings`。
+              数据库不可用时回退到内存，仅用于本地调试。
+            </p>
+            <p className="mt-2 text-[11px] leading-6 text-[var(--ds-color-text-muted)]">
+              一个用户可以拥有多个站点；站点引用自己的 binding，同一个 binding 也可以复用。
+            </p>
+          </div>
+
+          {testResult?.models?.length ? (
+            <div className="ds-surface rounded-[var(--ds-radius-lg)] p-5">
+              <p className="text-[10px] uppercase tracking-[0.24em] text-[var(--ds-color-text-muted)]">
+                可用模型
+              </p>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {testResult.models.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setModel(item)}
+                    className={
+                      item === model
+                        ? 'rounded-[var(--ds-radius-pill)] bg-[var(--ds-color-brand)] px-2.5 py-1 text-[10px] text-[var(--ds-color-text-inverse)]'
+                        : 'rounded-[var(--ds-radius-pill)] border border-[var(--ds-color-border)] px-2.5 py-1 text-[10px] text-[var(--ds-color-text-muted)] transition hover:border-[var(--ds-color-brand)]'
+                    }
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="ds-surface rounded-[var(--ds-radius-lg)] border border-dashed border-[var(--ds-color-border)] p-5">
+            <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--ds-color-text)]">
+              <ShieldCheck className="size-3.5 text-[var(--ds-color-success)]" />
+              密钥不会回显
+            </p>
+            <p className="mt-2 text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
+              前端只显示末四位；完整 Key 仅在后端解密后用于请求供应商。管理令牌保存在当前标签页的
+              sessionStorage。
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <IdentityPanel token={token} />
+    </PageFrame>
+  );
+}

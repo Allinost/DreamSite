@@ -1,0 +1,100 @@
+.whack-jio-surface {
+  --jio-paper: var(--ds-color-bg-elevated);
+  --jio-ink: var(--ds-color-text);
+  --jio-muted: var(--ds-color-text-muted);
+  --jio-accent: var(--ds-color-brand);
+  --jio-pink: var(--ds-color-accent);
+  --jio-line: var(--ds-color-border);
+  --jio-soft: color-mix(in srgb, var(--ds-color-bg) 76%, var(--ds-color-brand) 8%);
+  --jio-hole: color-mix(in srgb, var(--ds-color-bg-elevated) 78%, var(--ds-color-brand) 10%);
+  --jio-shadow: color-mix(in srgb, var(--ds-color-text) 18%, transparent);
+  --jio-radius: var(--ds-radius-md);
+  background: var(--jio-paper);
+  color: var(--jio-ink);
+}
+
+.whack-jio-hole {
+  box-shadow: inset 0 8px 18px color-mix(in srgb, var(--ds-color-text) 9%, transparent);
+  overflow: hidden;
+}
+
+.whack-jio-hole::after {
+  content: "";
+  position: absolute;
+  inset: 12%;
+  border-radius: 999px;
+  background: radial-gradient(
+    circle at 50% 30%,
+    color-mix(in srgb, white 38%, transparent),
+    transparent 65%
+  );
+  pointer-events: none;
+}
+
+.whack-jio-hole.is-active {
+  border-color: var(--jio-accent);
+  background: color-mix(in srgb, var(--jio-accent) 16%, var(--jio-hole));
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--jio-accent) 24%, transparent),
+    inset 0 8px 18px color-mix(in srgb, var(--ds-color-text) 8%, transparent);
+}
+
+.whack-jio-hole.is-active .whack-jio-paw {
+  animation: jio-pop 260ms var(--ds-motion-ease);
+}
+
+.whack-jio-hole.is-hit .whack-jio-paw {
+  animation: jio-hit 240ms var(--ds-motion-ease);
+}
+
+@keyframes jio-pop {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes jio-hit {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.28) rotate(-8deg);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.whack-jio-surface:fullscreen {
+  width: 100vw;
+  height: 100vh;
+  max-height: none;
+  overflow: auto;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.whack-jio-surface:fullscreen > div:nth-child(2) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.whack-jio-surface:fullscreen .whack-jio-board {
+  max-width: min(72vh, 46rem);
+  width: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .whack-jio-hole.is-active .whack-jio-paw,
+  .whack-jio-hole.is-hit .whack-jio-paw {
+    animation: none;
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "user": {
+    "name": "rabbit",
+    "displayName": "兔兔",
+    "initials": "兔",
+    "note": "面包色兔兔"
+  },
+  "character": {
+    "name": "狗狗女王",
+    "initials": "汪",
+    "tagline": "白色毛茸茸，立耳妙脆角。九只小狗 jiojio 是她的贴身侍卫。",
+    "status": "在狗堡等你",
+    "stats": [
+      { "label": "小狗 jiojio", "value": "9 只" },
+      { "label": "狗堡", "value": "恒温" },
+      { "label": "今日心情", "value": "想被摸头" }
+    ]
+  },
+  "welcome": {
+    "greeting": "兔兔，你终于来了。\n九只小狗 jiojio 已经排好队，等着你走进狗堡。\n今天想先摸头，还是先玩击 jio？",
+    "suggestions": ["女王今天想被摸头吗？", "九只 jiojio 都在哪里？", "一起玩击 jio 吧"]
+  }
+}

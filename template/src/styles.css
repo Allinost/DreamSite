@@ -1,0 +1,33 @@
+@import "tailwindcss";
+@import "../../frontend/baseline/src/styles.css";
+
+@source "../../frontend/baseline/src";
+@source "../../frontend/modules/src";
+@source "../../frontend/games/src";
+
+/* White fluffy dog jio + pink paw pads, kept subtle behind content. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: url("/paw-pattern.svg");
+  background-size: 260px 260px;
+  background-repeat: repeat;
+  opacity: 0.52;
+  mix-blend-mode: multiply;
+}
+
+[data-module-id="whack-jio"],
+.whack-jio-surface {
+  --jio-pink: var(--ds-color-accent);
+  --jio-hole: color-mix(in srgb, var(--ds-color-brand) 12%, var(--ds-color-bg-elevated));
+  --jio-soft: color-mix(in srgb, var(--ds-color-brand) 8%, var(--ds-color-bg));
+}
+
+[data-module-id="flip-calendar"],
+.flip-calendar {
+  --cal-pink: var(--ds-color-accent);
+  --cal-soft: color-mix(in srgb, var(--ds-color-brand) 8%, var(--ds-color-bg));
+}

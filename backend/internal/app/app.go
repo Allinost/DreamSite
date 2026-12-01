@@ -1,0 +1,208 @@
+package app
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"dreamsite/backend/internal/admin"
+	"dreamsite/backend/internal/ai"
+	"dreamsite/backend/internal/chat"
+	"dreamsite/backend/internal/config"
+	"dreamsite/backend/internal/httpx"
+	"dreamsite/backend/internal/identity"
+	"dreamsite/backend/internal/layout"
+	"dreamsite/backend/internal/quota"
+	"dreamsite/backend/internal/secrets"
+	"dreamsite/backend/internal/settings"
+	"dreamsite/backend/internal/site"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+)
+
+func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *identity.Service, *layout.Service, quota.HistoryStore) {
+	cipher, err := secrets.NewCipher(cfg.SecretKey)
+
+	if err != nil {
+		logger.Warn("DS_SECRET_KEY missing or invalid; using an ephemeral key (settings will not survive restart)",
+			"error", err,
+		)
+
+		cipher, err = secrets.NewEphemeralCipher()
+
+		if err != nil {
+			logger.Error("cannot create credential cipher; management disabled", "error", err)
+			return nil, nil, nil, quota.NewMemoryHistory()
+		}
+	}
+
+	var settingsStore settings.Store = settings.NewMemoryStore()
+	var identityStore identity.Store = identity.NewMemoryStore()
+	var layoutStore layout.Store = layout.NewMemoryStore()
+	var historyStore quota.HistoryStore = quota.NewMemoryHistory()
+
+	if strings.TrimSpace(cfg.DatabaseURL) != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		postgres, err := settings.NewPostgresStore(ctx, cfg.DatabaseURL)
+		cancel()
+
+		if err != nil {
+			logger.Error("Postgres unavailable; using in-memory settings", "error", err)
+		} else {
+			settingsStore = postgres
+			identityStore = identity.NewPostgresStore(postgres.Pool())
+			layoutStore = layout.NewPostgresStore(postgres.Pool())
+			historyStore = quota.NewPostgresHistory(postgres.Pool())
+			logger.Info("AI settings store ready", "store", "postgres")
+		}
+	} else {
+		logger.Info("AI settings store ready", "store", "memory")
+	}
+
+	settingsService := settings.NewService(settingsStore, cipher)
+	identityService := identity.NewService(identityStore)
+	layoutService := layout.NewService(layoutStore)
+
+	if strings.TrimSpace(cfg.AI.BaseURL) != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_, found, err := settingsService.Resolve(ctx, cfg.SiteSlug)
+
+		if err == nil && !found {
+			_, err = settingsService.Save(ctx, cfg.SiteSlug, settings.SaveInput{
+				Provider: cfg.AI.Provider,
+				BaseURL:  cfg.AI.BaseURL,
+				Model:    cfg.AI.Model,
+				APIKey:   cfg.AI.APIKey,
+			})
+		}
+		cancel()
+
+		if err != nil {
+			logger.Warn("seed AI settings failed; management can configure it manually", "error", err)
+		}
+	}
+
+	return settingsService, identityService, layoutService, historyStore
+}
+
+func New(cfg config.Config, logger *slog.Logger) http.Handler {
+	router := chi.NewRouter()
+
+	router.Use(middleware.RequestID)
+	router.Use(middleware.RealIP)
+	router.Use(middleware.Recoverer)
+	router.Use(middleware.Timeout(120 * time.Second))
+	router.Use(requestLogger(logger))
+	router.Use(cors(cfg.AllowedOrigins))
+
+	router.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		httpx.JSON(w, http.StatusOK, map[string]any{
+			"ok":      true,
+			"service": "dreamsite-api",
+			"env":     cfg.Env,
+		})
+	})
+
+	settingsService, identityService, layoutService, historyStore := newServices(cfg, logger)
+
+	resolveProvider := func(ctx context.Context) (ai.ChatProvider, string, error) {
+		if settingsService == nil {
+			return nil, "", nil
+		}
+
+		resolved, found, err := settingsService.Resolve(ctx, cfg.SiteSlug)
+
+		if err != nil || !found || strings.TrimSpace(resolved.BaseURL) == "" {
+			return nil, "", err
+		}
+
+		provider, err := ai.NewChatProvider(ai.ChatProviderConfig{
+			Kind:    ai.ProviderKind(resolved.Provider),
+			BaseURL: resolved.BaseURL,
+			APIKey:  resolved.APIKey,
+			Model:   resolved.Model,
+		})
+
+		if err != nil {
+			return nil, "", err
+		}
+
+		return provider, resolved.Model, nil
+	}
+
+	router.Route("/api/v1", func(r chi.Router) {
+		r.Get("/site", site.Handler(cfg))
+		r.Get("/site/config", site.ConfigHandler(cfg))
+		r.Get("/site/identity", func(w http.ResponseWriter, request *http.Request) {
+			if identityService == nil {
+				httpx.JSON(w, http.StatusOK, map[string]any{"configured": false})
+				return
+			}
+
+			value, found, err := identityService.Get(request.Context(), cfg.SiteSlug)
+
+			if err != nil {
+				logger.Error("load public site identity", "error", err)
+				httpx.Error(w, http.StatusInternalServerError, "IDENTITY_LOAD_FAILED", "读取站点身份失败。")
+				return
+			}
+
+			httpx.JSON(w, http.StatusOK, map[string]any{
+				"configured": found,
+				"identity":   value,
+			})
+		})
+		r.Get("/site/layout", func(w http.ResponseWriter, request *http.Request) {
+			if layoutService == nil {
+				httpx.JSON(w, http.StatusOK, map[string]any{"configured": false})
+				return
+			}
+
+			value, found, err := layoutService.Get(request.Context(), cfg.SiteSlug)
+
+			if err != nil {
+				logger.Error("load public site layout", "error", err)
+				httpx.Error(w, http.StatusInternalServerError, "LAYOUT_LOAD_FAILED", "读取首页布局失败。")
+				return
+			}
+
+			httpx.JSON(w, http.StatusOK, map[string]any{
+				"configured": found,
+				"layout":     value,
+			})
+		})
+		r.Post("/chat/stream", chat.StreamHandler(logger, resolveProvider))
+
+		if settingsService != nil {
+			adminHandler := admin.NewHandler(
+				settingsService,
+				identityService,
+				layoutService,
+				quota.NewClient(),
+				historyStore,
+				cfg.AI.NewAPISystemToken,
+				cfg.AI.NewAPIUserID,
+				cfg.SiteSlug,
+				logger,
+			)
+
+			r.Route("/admin", func(r chi.Router) {
+				r.Use(admin.RequireToken(cfg.AdminToken))
+				r.Get("/ai-settings", adminHandler.Get)
+				r.Put("/ai-settings", adminHandler.Put)
+				r.Post("/ai-settings/test", adminHandler.Test)
+				r.Get("/identity", adminHandler.GetIdentity)
+				r.Put("/identity", adminHandler.PutIdentity)
+				r.Get("/layout", adminHandler.GetLayout)
+				r.Put("/layout", adminHandler.PutLayout)
+				r.Get("/quota", adminHandler.GetQuota)
+				r.Get("/quota/history", adminHandler.GetQuotaHistory)
+			})
+		}
+	})
+
+	return router
+}

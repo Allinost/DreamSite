@@ -1,0 +1,36 @@
+.flip-calendar {
+  --cal-paper: var(--ds-color-bg-elevated);
+  --cal-ink: var(--ds-color-text);
+  --cal-ink-inverse: var(--ds-color-text-inverse);
+  --cal-muted: var(--ds-color-text-muted);
+  --cal-accent: var(--ds-color-brand);
+  --cal-pink: var(--ds-color-accent);
+  --cal-line: var(--ds-color-border);
+  --cal-soft: color-mix(in srgb, var(--ds-color-bg) 72%, var(--ds-color-brand) 8%);
+  --cal-radius: var(--ds-radius-md);
+  --cal-shadow: var(--ds-shadow-glow);
+  background: var(--cal-paper);
+  color: var(--cal-ink);
+}
+
+.calendar-page {
+  transform-origin: top center;
+  animation: ds-calendar-flip-in 420ms var(--ds-motion-ease);
+}
+
+@keyframes ds-calendar-flip-in {
+  from {
+    opacity: 0.25;
+    transform: perspective(1000px) rotateX(-10deg) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1000px) rotateX(0) translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calendar-page {
+    animation: none;
+  }
+}

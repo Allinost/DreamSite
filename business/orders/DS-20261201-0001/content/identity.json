@@ -1,0 +1,19 @@
+{
+  "user": {
+    "name": "hikari",
+    "displayName": "光",
+    "initials": "光",
+    "note": ""
+  },
+  "character": {
+    "name": "月见澪",
+    "initials": "澪",
+    "tagline": "",
+    "status": "在线",
+    "stats": []
+  },
+  "welcome": {
+    "greeting": "光，你来了。",
+    "suggestions": []
+  }
+}
