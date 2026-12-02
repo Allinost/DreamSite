@@ -18,11 +18,13 @@ import {
   fetchSession,
   firstSiteSlug,
   getCurrentSite,
+  sendVerification,
   setAdminToken,
   setCurrentSite,
 } from '../lib/api';
 import { IdentityPanel } from './IdentityPanel';
 import { NotificationPanel } from './NotificationPanel';
+import { SystemSettingsPanel } from './SystemSettingsPanel';
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? '';
 const ADMIN_TOKEN_KEY = 'dreamsite.adminToken';
@@ -133,6 +135,7 @@ export function ManagePage() {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
   const [currentSiteSlug, setCurrentSiteSlug] = useState(getCurrentSite());
+  const [verificationAction, setVerificationAction] = useState('');
 
   const request = useCallback(async (path: string, init?: RequestInit) => {
     const response = await apiFetch(`${API_BASE}${path}`, init);
@@ -327,6 +330,23 @@ export function ManagePage() {
     }
   }
 
+  async function resendVerification() {
+    setStatus(null);
+
+    try {
+      const data = await sendVerification();
+      setVerificationAction(data.actionUrl ?? '');
+      setStatus({
+        tone: 'success',
+        text: data.emailSent
+          ? '验证邮件已发送，请检查邮箱。'
+          : '验证邮件暂未发送：请先在系统设置里配置 SMTP，或使用下方开发链接。',
+      });
+    } catch (error) {
+      setStatus({ tone: 'error', text: error instanceof Error ? error.message : '发送失败' });
+    }
+  }
+
   const activeSite =
     session?.sites.find((site) => site.slug === currentSiteSlug) ?? session?.sites[0] ?? null;
 
@@ -374,6 +394,23 @@ export function ManagePage() {
           >
             切换站点 / 新建站点
           </Link>
+          {!session.user.emailVerified ? (
+            <div className="flex w-full flex-wrap items-center gap-2 border-t border-dashed border-[var(--ds-color-border)] pt-3 text-[10px] text-[var(--ds-color-warning)]">
+              <span>邮箱尚未验证。</span>
+              <button
+                type="button"
+                className="rounded-[var(--ds-radius-pill)] border border-[var(--ds-color-border)] px-2.5 py-1 text-[var(--ds-color-text)]"
+                onClick={resendVerification}
+              >
+                发送验证邮件
+              </button>
+              {verificationAction ? (
+                <a className="underline" href={verificationAction}>
+                  开发环境验证链接
+                </a>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -815,6 +852,7 @@ export function ManagePage() {
 
       <NotificationPanel />
       <IdentityPanel />
+      <SystemSettingsPanel />
     </PageFrame>
   );
 }

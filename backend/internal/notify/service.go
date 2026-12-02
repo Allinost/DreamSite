@@ -36,23 +36,31 @@ func (c SMTPConfig) Enabled() bool {
 	return strings.TrimSpace(c.Host) != "" && strings.TrimSpace(c.From) != ""
 }
 
+type SMTPProvider func(ctx context.Context) SMTPConfig
+
 type Service struct {
-	store      Store
-	cipher     *secrets.Cipher
-	smtp       SMTPConfig
-	httpClient *http.Client
-	now        func() time.Time
-	logger     *slog.Logger
+	store        Store
+	cipher       *secrets.Cipher
+	smtpProvider SMTPProvider
+	httpClient   *http.Client
+	now          func() time.Time
+	logger       *slog.Logger
 }
 
 func NewService(store Store, cipher *secrets.Cipher, smtp SMTPConfig, logger *slog.Logger) *Service {
+	return NewServiceWithProvider(store, cipher, func(ctx context.Context) SMTPConfig {
+		return smtp
+	}, logger)
+}
+
+func NewServiceWithProvider(store Store, cipher *secrets.Cipher, provider SMTPProvider, logger *slog.Logger) *Service {
 	return &Service{
-		store:      store,
-		cipher:     cipher,
-		smtp:       smtp,
-		httpClient: &http.Client{Timeout: 10 * time.Second},
-		now:        time.Now,
-		logger:     logger,
+		store:        store,
+		cipher:       cipher,
+		smtpProvider: provider,
+		httpClient:   &http.Client{Timeout: 10 * time.Second},
+		now:          time.Now,
+		logger:       logger,
 	}
 }
 
@@ -208,7 +216,7 @@ func (s *Service) send(ctx context.Context, stored Stored, snapshot quota.Snapsh
 	recipients := splitRecipients(stored.EmailRecipients)
 
 	if len(recipients) > 0 {
-		if err := s.sendEmail(recipients, alert); err != nil {
+		if err := s.sendEmail(ctx, recipients, alert); err != nil {
 			result.Errors = append(result.Errors, "email: "+err.Error())
 		} else {
 			result.Sent = append(result.Sent, "email")
@@ -277,22 +285,28 @@ func (s *Service) sendWebhook(ctx context.Context, webhookURL string, format str
 	return nil
 }
 
-func (s *Service) sendEmail(recipients []string, alert Alert) error {
-	if !s.smtp.Enabled() {
+func (s *Service) sendEmail(ctx context.Context, recipients []string, alert Alert) error {
+	config := SMTPConfig{}
+
+	if s.smtpProvider != nil {
+		config = s.smtpProvider(ctx)
+	}
+
+	if !config.Enabled() {
 		return fmt.Errorf("SMTP 未配置")
 	}
 
-	port := strings.TrimSpace(s.smtp.Port)
+	port := strings.TrimSpace(config.Port)
 
 	if port == "" {
 		port = "587"
 	}
 
-	address := net.JoinHostPort(s.smtp.Host, port)
+	address := net.JoinHostPort(config.Host, port)
 	subject := mime.QEncoding.Encode("UTF-8", "DreamSite API 余量提醒")
 
 	message := strings.Join([]string{
-		"From: " + s.smtp.From,
+		"From: " + config.From,
 		"To: " + strings.Join(recipients, ", "),
 		"Subject: " + subject,
 		"MIME-Version: 1.0",
@@ -303,11 +317,11 @@ func (s *Service) sendEmail(recipients []string, alert Alert) error {
 
 	var auth smtp.Auth
 
-	if strings.TrimSpace(s.smtp.Username) != "" {
-		auth = smtp.PlainAuth("", s.smtp.Username, s.smtp.Password, s.smtp.Host)
+	if strings.TrimSpace(config.Username) != "" {
+		auth = smtp.PlainAuth("", config.Username, config.Password, config.Host)
 	}
 
-	if err := smtp.SendMail(address, auth, s.smtp.From, recipients, []byte(message)); err != nil {
+	if err := smtp.SendMail(address, auth, config.From, recipients, []byte(message)); err != nil {
 		return fmt.Errorf("send mail: %w", err)
 	}
 

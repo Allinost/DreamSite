@@ -25,6 +25,7 @@ export function AuthPage({ mode }: { mode: Mode }) {
   const [displayName, setDisplayName] = useState('');
   const [status, setStatus] = useState<Status>(null);
   const [loading, setLoading] = useState(false);
+  const [actionUrl, setActionUrl] = useState('');
 
   const isRegister = mode === 'register';
   const next = params.get('next') || '/manage';
@@ -48,6 +49,16 @@ export function AuthPage({ mode }: { mode: Mode }) {
       const session = isRegister
         ? await register(email, password, displayName)
         : await login(email, password);
+
+      if (isRegister && session.actionUrl) {
+        setActionUrl(session.actionUrl);
+        setStatus({
+          tone: 'success',
+          text: '账号已创建。开发环境未配置 SMTP，请用下面的链接验证邮箱。',
+        });
+        setLoading(false);
+        return;
+      }
 
       setStatus({
         tone: 'success',
@@ -127,6 +138,17 @@ export function AuthPage({ mode }: { mode: Mode }) {
                 required
               />
             </label>
+
+            {!isRegister ? (
+              <p className="text-right text-[10px]">
+                <Link
+                  className="text-[var(--ds-color-brand)] hover:underline"
+                  to="/forgot-password"
+                >
+                  忘记密码？
+                </Link>
+              </p>
+            ) : null}
           </div>
 
           {status ? (
@@ -148,8 +170,32 @@ export function AuthPage({ mode }: { mode: Mode }) {
               ) : (
                 <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
               )}
-              {status.text}
+              <span>
+                {status.text}
+                {actionUrl ? (
+                  <>
+                    {' '}
+                    <a className="underline" href={actionUrl}>
+                      打开验证链接
+                    </a>
+                  </>
+                ) : null}
+              </span>
             </div>
+          ) : null}
+
+          {actionUrl ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="mt-3"
+              onClick={() => {
+                setActionUrl('');
+                window.location.assign('/manage');
+              }}
+            >
+              稍后验证，先进入站点
+            </Button>
           ) : null}
 
           <div className="mt-6 flex flex-wrap gap-2 border-t border-[var(--ds-color-border)] pt-5">

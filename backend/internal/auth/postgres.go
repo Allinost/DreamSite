@@ -25,11 +25,11 @@ func (s *PostgresStore) CreateUser(ctx context.Context, email string, passwordHa
 		ctx,
 		`INSERT INTO users (email, password_hash, display_name)
 		 VALUES ($1, $2, $3)
-		 RETURNING id::text, email, display_name, created_at`,
+		 RETURNING id::text, email, display_name, email_verified_at IS NOT NULL, created_at`,
 		email,
 		passwordHash,
 		displayName,
-	).Scan(&user.ID, &user.Email, &user.DisplayName, &user.CreatedAt)
+	).Scan(&user.ID, &user.Email, &user.DisplayName, &user.EmailVerified, &user.CreatedAt)
 
 	if err != nil {
 		return User{}, fmt.Errorf("create user: %w", err)
@@ -46,10 +46,10 @@ func (s *PostgresStore) FindUserByEmail(ctx context.Context, email string) (User
 
 	err := s.pool.QueryRow(
 		ctx,
-		`SELECT id::text, email, display_name, created_at, password_hash
+		`SELECT id::text, email, display_name, email_verified_at IS NOT NULL, created_at, password_hash
 		 FROM users WHERE lower(email) = lower($1)`,
 		email,
-	).Scan(&user.ID, &user.Email, &user.DisplayName, &user.CreatedAt, &passwordHash)
+	).Scan(&user.ID, &user.Email, &user.DisplayName, &user.EmailVerified, &user.CreatedAt, &passwordHash)
 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, "", false, nil
@@ -67,9 +67,9 @@ func (s *PostgresStore) FindUserByID(ctx context.Context, id string) (User, bool
 
 	err := s.pool.QueryRow(
 		ctx,
-		`SELECT id::text, email, display_name, created_at FROM users WHERE id = $1::uuid`,
+		`SELECT id::text, email, display_name, email_verified_at IS NOT NULL, created_at FROM users WHERE id = $1::uuid`,
 		id,
-	).Scan(&user.ID, &user.Email, &user.DisplayName, &user.CreatedAt)
+	).Scan(&user.ID, &user.Email, &user.DisplayName, &user.EmailVerified, &user.CreatedAt)
 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, false, nil
@@ -104,12 +104,12 @@ func (s *PostgresStore) FindSession(ctx context.Context, hash string) (User, boo
 
 	err := s.pool.QueryRow(
 		ctx,
-		`SELECT u.id::text, u.email, u.display_name, u.created_at
+		`SELECT u.id::text, u.email, u.display_name, u.email_verified_at IS NOT NULL, u.created_at
 		 FROM user_sessions s
 		 JOIN users u ON u.id = s.user_id
 		 WHERE s.token_hash = $1 AND s.expires_at > now()`,
 		hash,
-	).Scan(&user.ID, &user.Email, &user.DisplayName, &user.CreatedAt)
+	).Scan(&user.ID, &user.Email, &user.DisplayName, &user.EmailVerified, &user.CreatedAt)
 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, false, nil
@@ -238,4 +238,75 @@ func (s *PostgresStore) SiteRole(ctx context.Context, userID string, slug string
 	}
 
 	return role, true, nil
+}
+
+func (s *PostgresStore) SetEmailVerified(ctx context.Context, userID string) error {
+	_, err := s.pool.Exec(
+		ctx,
+		`UPDATE users SET email_verified_at = now(), updated_at = now() WHERE id = $1::uuid`,
+		userID,
+	)
+
+	if err != nil {
+		return fmt.Errorf("set email verified: %w", err)
+	}
+
+	return nil
+}
+
+func (s *PostgresStore) UpdatePassword(ctx context.Context, userID string, passwordHash string) error {
+	_, err := s.pool.Exec(
+		ctx,
+		`UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1::uuid`,
+		userID,
+		passwordHash,
+	)
+
+	if err != nil {
+		return fmt.Errorf("update password: %w", err)
+	}
+
+	return nil
+}
+
+func (s *PostgresStore) CreateAuthToken(ctx context.Context, userID string, kind string, hash string, expiresAt time.Time) error {
+	_, err := s.pool.Exec(
+		ctx,
+		`INSERT INTO auth_tokens (user_id, kind, token_hash, expires_at)
+		 VALUES ($1::uuid, $2, $3, $4)`,
+		userID,
+		kind,
+		hash,
+		expiresAt,
+	)
+
+	if err != nil {
+		return fmt.Errorf("create auth token: %w", err)
+	}
+
+	return nil
+}
+
+func (s *PostgresStore) ConsumeAuthToken(ctx context.Context, kind string, hash string) (string, bool, error) {
+	var userID string
+
+	err := s.pool.QueryRow(
+		ctx,
+		`UPDATE auth_tokens
+		 SET used_at = now()
+		 WHERE kind = $1 AND token_hash = $2 AND used_at IS NULL AND expires_at > now()
+		 RETURNING user_id::text`,
+		kind,
+		hash,
+	).Scan(&userID)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+
+	if err != nil {
+		return "", false, fmt.Errorf("consume auth token: %w", err)
+	}
+
+	return userID, true, nil
 }

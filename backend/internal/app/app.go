@@ -16,6 +16,7 @@ import (
 	"dreamsite/backend/internal/identity"
 	"dreamsite/backend/internal/layout"
 	"dreamsite/backend/internal/notify"
+	"dreamsite/backend/internal/platform"
 	"dreamsite/backend/internal/quota"
 	"dreamsite/backend/internal/secrets"
 	"dreamsite/backend/internal/settings"
@@ -25,7 +26,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 )
 
-func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *identity.Service, *layout.Service, quota.HistoryStore, *notify.Service, *auth.Service) {
+func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *identity.Service, *layout.Service, quota.HistoryStore, *notify.Service, *platform.Service, *auth.Service) {
 	cipher, err := secrets.NewCipher(cfg.SecretKey)
 
 	if err != nil {
@@ -37,7 +38,7 @@ func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *id
 
 		if err != nil {
 			logger.Error("cannot create credential cipher; management disabled", "error", err)
-			return nil, nil, nil, quota.NewMemoryHistory(), nil, nil
+			return nil, nil, nil, quota.NewMemoryHistory(), nil, nil, nil
 		}
 	}
 
@@ -47,6 +48,7 @@ func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *id
 	var historyStore quota.HistoryStore = quota.NewMemoryHistory()
 	var notifyStore notify.Store = notify.NewMemoryStore()
 	var authStore auth.Store = auth.NewMemoryStore()
+	var platformStore platform.Store = platform.NewMemoryStore()
 
 	if strings.TrimSpace(cfg.DatabaseURL) != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -62,6 +64,7 @@ func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *id
 			historyStore = quota.NewPostgresHistory(postgres.Pool())
 			notifyStore = notify.NewPostgresStore(postgres.Pool())
 			authStore = auth.NewPostgresStore(postgres.Pool())
+			platformStore = platform.NewPostgresStore(postgres.Pool())
 			logger.Info("AI settings store ready", "store", "postgres")
 		}
 	} else {
@@ -72,6 +75,22 @@ func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *id
 	identityService := identity.NewService(identityStore)
 	layoutService := layout.NewService(layoutStore)
 	authService := auth.NewService(authStore)
+	platformService := platform.NewService(platformStore, cipher, cfg.PublicBaseURL, cfg.WebBaseURL)
+	notifyService := notify.NewServiceWithProvider(notifyStore, cipher, func(ctx context.Context) notify.SMTPConfig {
+		config, err := platformService.SMTP(ctx)
+
+		if err != nil {
+			return notify.SMTPConfig{}
+		}
+
+		return notify.SMTPConfig{
+			Host:     config.Host,
+			Port:     config.Port,
+			Username: config.Username,
+			Password: config.Password,
+			From:     config.From,
+		}
+	}, logger)
 
 	if cfg.IsDevelopment() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -104,13 +123,7 @@ func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *id
 		}
 	}
 
-	return settingsService, identityService, layoutService, historyStore, notify.NewService(notifyStore, cipher, notify.SMTPConfig{
-		Host:     cfg.SMTP.Host,
-		Port:     cfg.SMTP.Port,
-		Username: cfg.SMTP.Username,
-		Password: cfg.SMTP.Password,
-		From:     cfg.SMTP.From,
-	}, logger), authService
+	return settingsService, identityService, layoutService, historyStore, notifyService, platformService, authService
 }
 
 func New(cfg config.Config, logger *slog.Logger) http.Handler {
@@ -131,7 +144,7 @@ func New(cfg config.Config, logger *slog.Logger) http.Handler {
 		})
 	})
 
-	settingsService, identityService, layoutService, historyStore, notifyService, authService := newServices(cfg, logger)
+	settingsService, identityService, layoutService, historyStore, notifyService, platformService, authService := newServices(cfg, logger)
 	startQuotaMaintenance(historyStore, logger)
 
 	resolveProvider := func(ctx context.Context) (ai.ChatProvider, string, error) {
@@ -203,13 +216,17 @@ func New(cfg config.Config, logger *slog.Logger) http.Handler {
 		r.Post("/chat/stream", chat.StreamHandler(logger, resolveProvider))
 
 		if authService != nil {
-			authHandler := auth.NewHandler(authService, !cfg.IsDevelopment())
+			authHandler := auth.NewHandler(authService, platformService, !cfg.IsDevelopment(), cfg.IsDevelopment())
 			authMiddleware := auth.NewMiddleware(authService, cfg.AdminToken, cfg.SiteSlug)
 
 			r.Post("/auth/register", authHandler.Register)
 			r.Post("/auth/login", authHandler.Login)
 			r.Post("/auth/logout", authHandler.Logout)
 			r.Get("/auth/session", authHandler.Session)
+			r.Post("/auth/verify-email", authHandler.VerifyEmail)
+			r.Post("/auth/send-verification", authHandler.SendVerification)
+			r.Post("/auth/forgot-password", authHandler.ForgotPassword)
+			r.Post("/auth/reset-password", authHandler.ResetPassword)
 			r.Get("/me/sites", authHandler.ListSites)
 			r.Post("/me/sites", authHandler.CreateSite)
 
@@ -221,6 +238,7 @@ func New(cfg config.Config, logger *slog.Logger) http.Handler {
 					quota.NewClient(),
 					historyStore,
 					notifyService,
+					platformService,
 					admin.Config{
 						SiteSlug:         cfg.SiteSlug,
 						QuotaSystemToken: cfg.AI.NewAPISystemToken,
@@ -248,6 +266,9 @@ func New(cfg config.Config, logger *slog.Logger) http.Handler {
 					r.Put("/notifications", adminHandler.PutNotifications)
 					r.Post("/notifications/test", adminHandler.TestNotification)
 					r.Post("/oauth/start", adminHandler.StartOAuth)
+					r.Get("/system", adminHandler.GetSystem)
+					r.Put("/system", adminHandler.PutSystem)
+					r.Post("/system/test-email", adminHandler.TestSystemEmail)
 				})
 			}
 		}

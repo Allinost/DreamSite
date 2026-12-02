@@ -41,6 +41,18 @@ site_members ──N── sites ──1── site_ai_settings ──N── ai
 | expires_at | timestamptz | 默认 30 天 |
 | created_at / last_seen_at | timestamptz | 时间戳 |
 
+### auth_tokens
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| id | uuid pk | 一次性 token |
+| user_id | uuid fk users | 用户 |
+| kind | text | `verify_email` / `reset_password` |
+| token_hash | text unique | token 的 SHA-256 |
+| expires_at | timestamptz | 验证 24h / 重置 30m |
+| used_at | timestamptz | 使用后写入，保证单次有效 |
+| created_at | timestamptz | 创建时间 |
+
 ### site_members
 
 | 列 | 类型 | 说明 |
@@ -51,6 +63,21 @@ site_members ──N── sites ──1── site_ai_settings ──N── ai
 | created_at | timestamptz | 创建时间 |
 
 主键 `(site_id, user_id)`。当前注册与创建站点都会自动写入 `owner`；`editor` / `viewer` 权限待后续接入。
+
+### platform_settings
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| id | integer pk | 固定为 1，单例 |
+| smtp_host / smtp_port | text | SMTP 主机与端口 |
+| smtp_username | text | SMTP 用户名 |
+| smtp_password_encrypted | text | SMTP 密码密文 |
+| smtp_from | text | 发件人 |
+| public_base_url / web_base_url | text | OAuth 回调与邮件链接使用的公开地址 |
+| email_verification_enabled | boolean | 邮箱验证开关 |
+| updated_at | timestamptz | 更新时间 |
+
+平台设置只允许携带 `X-Admin-Token` 的请求读写，站点 owner 会话访问会返回 403。
 
 ### sites
 

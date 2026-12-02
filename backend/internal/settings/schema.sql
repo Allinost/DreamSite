@@ -28,6 +28,31 @@ CREATE TABLE IF NOT EXISTS user_sessions (
 CREATE INDEX IF NOT EXISTS user_sessions_user_idx ON user_sessions (user_id);
 CREATE INDEX IF NOT EXISTS user_sessions_expires_idx ON user_sessions (expires_at);
 
+CREATE TABLE IF NOT EXISTS auth_tokens (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    kind text NOT NULL,
+    token_hash text UNIQUE NOT NULL,
+    expires_at timestamptz NOT NULL,
+    used_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS auth_tokens_user_kind_idx ON auth_tokens (user_id, kind);
+
+CREATE TABLE IF NOT EXISTS platform_settings (
+    id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    smtp_host text NOT NULL DEFAULT '',
+    smtp_port text NOT NULL DEFAULT '587',
+    smtp_username text NOT NULL DEFAULT '',
+    smtp_password_encrypted text NOT NULL DEFAULT '',
+    smtp_from text NOT NULL DEFAULT '',
+    public_base_url text NOT NULL DEFAULT '',
+    web_base_url text NOT NULL DEFAULT '',
+    email_verification_enabled boolean NOT NULL DEFAULT false,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS sites (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     slug text UNIQUE NOT NULL,

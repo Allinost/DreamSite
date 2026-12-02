@@ -32,6 +32,8 @@
 | 低余额通知 | `/manage` 配置阈值、冷却、Webhook（通用/企业微信/钉钉）与邮件；查询成功后自动发送 | 可用 |
 | AI OAuth | 标准 OAuth 2.0 授权码流程、state 校验、access/refresh token 加密、自动刷新 | 可用（需供应商支持） |
 | 账号系统 | 邮箱密码注册/登录/退出、PBKDF2-SHA256、HttpOnly Cookie 会话、30 天有效 | 可用（MVP） |
+| 邮箱流程 | 邮箱验证、重新发送验证、找回密码、一次性 token；SMTP 未配置时开发环境返回操作链接 | 可用 |
+| 平台设置 | `/manage` 系统设置面板配置 SMTP、Public/Web 地址、邮箱验证开关与测试邮件；需要平台管理令牌 | 可用 |
 | 多站点 | 一个账号多个站点、站点列表/新建、`X-DS-Site` 切换、`site_members` 权限校验 | 可用（owner） |
 | 管理功能 | `/manage` 页面 + AI 配置 + 测试连接 + 订单身份 + 通知 + OAuth | 可用 |
 | PostgreSQL | `users` / `sites` / `ai_bindings` / `site_ai_settings` / `site_identity` / `site_layout` / `quota_snapshots` / `quota_daily` / `site_notifications` 自动建表 | 可用 |
@@ -123,7 +125,9 @@ backend/                # Go API 骨架 + dev compose
 - 未配置 AI 时聊天走 mock；已配置时走 New API。还没有系统提示词、记忆、审核、配额与消息落库。
 - 当前不引入 Python 边车；New API / Ollama / ComfyUI / TTS 等全部作为外部服务或容器。
 - 管理功能当前支持账号会话与 `DS_ADMIN_TOKEN` 双栈：登录用户按 `site_members` 校验站点权限，平台运营仍可用管理令牌应急。
-- 账号系统是 MVP：已有邮箱密码注册/登录、HttpOnly Cookie 会话、退出与多站点切换；邮箱验证、找回密码、OAuth 登录、邀请成员尚未实现。
+- 账号系统是 MVP：已有邮箱密码注册/登录、HttpOnly Cookie 会话、退出、邮箱验证、找回密码与多站点切换；OAuth 登录、邀请成员尚未实现。
+- 邮箱验证和找回密码依赖 `/manage → 系统设置` 里的 SMTP；未配置 SMTP 时，开发环境会在接口响应中返回一次性链接，生产环境不会返回。
+- 平台设置面板需要 `DS_ADMIN_TOKEN`；普通站点 owner 无法修改平台级 SMTP。
 - 管理页的公开首页仍使用 template 固定站点；多站点切换目前作用于管理 API 与配置，公开站点按域名/slug 路由待后续接入。
 - OAuth 账号授权已支持标准 OAuth 2.0 授权码流程；New API 若没有标准 OAuth 端点，仍使用 API Key。OAuth state 存在单实例内存中，多实例部署前需要改为 Redis/数据库。
 - ComfyUI 与 TTS 暂缓，不在当前阶段。

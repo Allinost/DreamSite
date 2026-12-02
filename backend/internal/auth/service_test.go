@@ -107,6 +107,63 @@ func TestCreateSite(t *testing.T) {
 	}
 }
 
+func TestEmailVerificationAndPasswordReset(t *testing.T) {
+	service := newService(t)
+	ctx := context.Background()
+
+	_, user, _, err := service.Register(ctx, "bunny@example.com", "dreamsite123", "兔兔")
+
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+
+	if user.EmailVerified {
+		t.Fatal("new user should not be verified")
+	}
+
+	token, err := service.CreateEmailVerification(ctx, user.ID)
+
+	if err != nil || token == "" {
+		t.Fatalf("create verification: %q %v", token, err)
+	}
+
+	if err := service.VerifyEmail(ctx, token); err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+
+	_, verified, _, err := service.Login(ctx, "bunny@example.com", "dreamsite123")
+
+	if err != nil || !verified.EmailVerified {
+		t.Fatalf("user should be verified: %+v %v", verified, err)
+	}
+
+	if err := service.VerifyEmail(ctx, token); err == nil {
+		t.Fatal("verification token should be single-use")
+	}
+
+	resetToken, found, err := service.RequestPasswordReset(ctx, "bunny@example.com")
+
+	if err != nil || !found || resetToken == "" {
+		t.Fatalf("request reset: %q %v %v", resetToken, found, err)
+	}
+
+	if err := service.ResetPassword(ctx, resetToken, "new-password-123"); err != nil {
+		t.Fatalf("reset: %v", err)
+	}
+
+	if _, _, _, err := service.Login(ctx, "bunny@example.com", "dreamsite123"); err == nil {
+		t.Fatal("old password should fail")
+	}
+
+	if _, _, _, err := service.Login(ctx, "bunny@example.com", "new-password-123"); err != nil {
+		t.Fatalf("new password should work: %v", err)
+	}
+
+	if _, found, err := service.RequestPasswordReset(ctx, "missing@example.com"); err != nil || found {
+		t.Fatalf("unknown email should be silent: %v %v", found, err)
+	}
+}
+
 func TestSeedDemoIsIdempotent(t *testing.T) {
 	service := newService(t)
 	ctx := context.Background()

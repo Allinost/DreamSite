@@ -8,10 +8,11 @@ import (
 const SessionCookieName = "ds_session"
 
 type User struct {
-	ID          string    `json:"id"`
-	Email       string    `json:"email"`
-	DisplayName string    `json:"displayName"`
-	CreatedAt   time.Time `json:"createdAt"`
+	ID            string    `json:"id"`
+	Email         string    `json:"email"`
+	DisplayName   string    `json:"displayName"`
+	EmailVerified bool      `json:"emailVerified"`
+	CreatedAt     time.Time `json:"createdAt"`
 }
 
 type Site struct {
@@ -32,4 +33,8 @@ type Store interface {
 	ListSites(ctx context.Context, userID string) ([]Site, error)
 	CreateSite(ctx context.Context, userID string, slug string, name string) (Site, error)
 	SiteRole(ctx context.Context, userID string, slug string) (string, bool, error)
+	SetEmailVerified(ctx context.Context, userID string) error
+	UpdatePassword(ctx context.Context, userID string, passwordHash string) error
+	CreateAuthToken(ctx context.Context, userID string, kind string, hash string, expiresAt time.Time) error
+	ConsumeAuthToken(ctx context.Context, kind string, hash string) (string, bool, error)
 }

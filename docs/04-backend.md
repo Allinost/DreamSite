@@ -215,6 +215,21 @@ PUT    /api/v1/admin/notifications            保存 Webhook / 邮件 / 阈值 /
 POST   /api/v1/admin/notifications/test       发送测试通知
 POST   /api/v1/admin/oauth/start              生成 AI 供应商 OAuth 授权地址
 GET    /api/v1/oauth/callback                 OAuth 回调（state 校验）
+GET    /api/v1/admin/system                   读取平台 SMTP / URL / 邮箱验证设置
+PUT    /api/v1/admin/system                   保存平台设置（需要平台管理令牌）
+POST   /api/v1/admin/system/test-email        发送 SMTP 测试邮件
+
+# 账号与多站点
+POST   /api/v1/auth/register                  注册并创建默认站点
+POST   /api/v1/auth/login                     登录，写入 HttpOnly Cookie
+POST   /api/v1/auth/logout                    退出
+GET    /api/v1/auth/session                   当前会话与站点列表
+POST   /api/v1/auth/verify-email              验证邮箱
+POST   /api/v1/auth/send-verification         重新发送验证邮件
+POST   /api/v1/auth/forgot-password           申请密码重置
+POST   /api/v1/auth/reset-password            使用 token 重置密码
+GET    /api/v1/me/sites                       我的站点
+POST   /api/v1/me/sites                       新建站点
 
 GET    /api/v1/me/ai-bindings
 POST   /api/v1/me/ai-bindings                 新建 API Key 绑定
@@ -480,7 +495,7 @@ ai_bindings 1 ──< site_ai_settings >── 1 sites
 - 一个绑定可被同一用户的多个站点复用；模型/温度可按站点覆盖。
 - 用户绑定多个供应商时，站点可分别选择 New API、其他 OpenAI-compatible 或 Ollama。
 - **绑定方式**：支持 `auth_type=api_key` 与 `auth_type=oauth`。OAuth 使用标准授权码流程：`/api/v1/admin/oauth/start` 生成带 state 的授权地址，回调校验 state 后交换 token，access/refresh token 加密存储；访问令牌过期时自动用 refresh token 刷新。OAuth 授权地址、令牌地址、Client ID/Secret 与回调地址均在 `/manage` 配置，适配支持标准 OAuth 2.0 的供应商。
-- **低余额通知**：每次余量查询成功后检查阈值；低于阈值且超过冷却时间时，向 Webhook（通用 JSON / 企业微信 / 钉钉）或 SMTP 邮箱发送提醒，并记录 `last_alert_at`。SMTP 通过 `DS_SMTP_*` 环境变量配置，Webhook 与收件人在 `/manage` 配置。
+- **低余额通知**：每次余量查询成功后检查阈值；低于阈值且超过冷却时间时，向 Webhook（通用 JSON / 企业微信 / 钉钉）或 SMTP 邮箱发送提醒，并记录 `last_alert_at`。SMTP 在 `/manage → 系统设置` 配置，Webhook 与收件人在站点通知面板配置。
 
 ### 10.7 配置
 
@@ -499,12 +514,7 @@ NEW_API_USER_ID=
 DS_PUBLIC_BASE_URL=http://localhost:8080
 DS_WEB_BASE_URL=http://localhost:5173
 
-# 低余额邮件通知（Webhook 在 /manage 配置）
-DS_SMTP_HOST=
-DS_SMTP_PORT=587
-DS_SMTP_USERNAME=
-DS_SMTP_PASSWORD=
-DS_SMTP_FROM=
+# 低余额邮件通知 / 邮箱验证 SMTP：在 /manage → 系统设置中配置（需要平台管理令牌）
 
 # 平台默认 binding（不返回给前端）
 AI_PLATFORM_BINDING_NAME=platform-default

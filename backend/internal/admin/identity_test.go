@@ -18,7 +18,7 @@ func newIdentityHandler(t *testing.T) *admin.Handler {
 
 	service := identity.NewService(identity.NewMemoryStore())
 
-	return admin.NewHandler(nil, service, nil, nil, nil, nil, admin.Config{SiteSlug: "rabbit-house"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return admin.NewHandler(nil, service, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "rabbit-house"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 
 func TestAdminIdentityPutAndGet(t *testing.T) {
@@ -72,7 +72,7 @@ func TestAdminIdentityPutAndGet(t *testing.T) {
 }
 
 func TestAdminIdentityDisabled(t *testing.T) {
-	handler := admin.NewHandler(nil, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "rabbit-house"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := admin.NewHandler(nil, nil, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "rabbit-house"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/admin/identity", nil)
 	recorder := httptest.NewRecorder()
 

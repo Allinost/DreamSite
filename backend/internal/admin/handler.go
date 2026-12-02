@@ -15,6 +15,7 @@ import (
 	"dreamsite/backend/internal/identity"
 	"dreamsite/backend/internal/layout"
 	"dreamsite/backend/internal/notify"
+	"dreamsite/backend/internal/platform"
 	"dreamsite/backend/internal/quota"
 	"dreamsite/backend/internal/settings"
 )
@@ -34,6 +35,7 @@ type Handler struct {
 	quotaClient      *quota.Client
 	quotaHistory     quota.HistoryStore
 	notifyService    *notify.Service
+	platformService  *platform.Service
 	quotaSystemToken string
 	quotaUserID      string
 	siteSlug         string
@@ -49,6 +51,7 @@ func NewHandler(
 	quotaClient *quota.Client,
 	quotaHistory quota.HistoryStore,
 	notifyService *notify.Service,
+	platformService *platform.Service,
 	cfg Config,
 	logger *slog.Logger,
 ) *Handler {
@@ -59,6 +62,7 @@ func NewHandler(
 		quotaClient:      quotaClient,
 		quotaHistory:     quotaHistory,
 		notifyService:    notifyService,
+		platformService:  platformService,
 		quotaSystemToken: cfg.QuotaSystemToken,
 		quotaUserID:      cfg.QuotaUserID,
 		siteSlug:         cfg.SiteSlug,
@@ -527,6 +531,118 @@ func (h *Handler) siteSlugFor(r *http.Request) string {
 	}
 
 	return h.siteSlug
+}
+
+func (h *Handler) requirePlatformAdmin(w http.ResponseWriter, r *http.Request) bool {
+	info, ok := auth.SiteFromContext(r.Context())
+
+	if !ok || info.Role != "platform_admin" {
+		httpx.Error(w, http.StatusForbidden, "PLATFORM_ADMIN_REQUIRED", "平台设置需要平台管理令牌。")
+		return false
+	}
+
+	return true
+}
+
+type systemResponse struct {
+	platform.Public
+	Configured bool `json:"configured"`
+}
+
+func (h *Handler) GetSystem(w http.ResponseWriter, r *http.Request) {
+	if !h.requirePlatformAdmin(w, r) {
+		return
+	}
+
+	if h.platformService == nil {
+		httpx.Error(w, http.StatusServiceUnavailable, "SYSTEM_DISABLED", "平台设置未启用。")
+		return
+	}
+
+	public, found, err := h.platformService.Public(r.Context())
+
+	if err != nil {
+		h.logger.Error("load platform settings", "error", err)
+		httpx.Error(w, http.StatusInternalServerError, "SYSTEM_LOAD_FAILED", "读取平台设置失败。")
+		return
+	}
+
+	httpx.JSON(w, http.StatusOK, systemResponse{Public: public, Configured: found})
+}
+
+func (h *Handler) PutSystem(w http.ResponseWriter, r *http.Request) {
+	if !h.requirePlatformAdmin(w, r) {
+		return
+	}
+
+	if h.platformService == nil {
+		httpx.Error(w, http.StatusServiceUnavailable, "SYSTEM_DISABLED", "平台设置未启用。")
+		return
+	}
+
+	var input platform.SaveInput
+
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&input); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "INVALID_BODY", "请求体不是合法的 JSON。")
+		return
+	}
+
+	public, err := h.platformService.Save(r.Context(), input)
+
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "SYSTEM_INVALID", err.Error())
+		return
+	}
+
+	h.logger.Info("platform settings updated",
+		"smtp_host", public.SMTPHost,
+		"email_verification", public.EmailVerificationEnabled,
+	)
+
+	httpx.JSON(w, http.StatusOK, systemResponse{Public: public, Configured: true})
+}
+
+type testEmailInput struct {
+	To string `json:"to"`
+}
+
+func (h *Handler) TestSystemEmail(w http.ResponseWriter, r *http.Request) {
+	if !h.requirePlatformAdmin(w, r) {
+		return
+	}
+
+	if h.platformService == nil {
+		httpx.Error(w, http.StatusServiceUnavailable, "SYSTEM_DISABLED", "平台设置未启用。")
+		return
+	}
+
+	var input testEmailInput
+
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&input); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "INVALID_BODY", "请求体不是合法的 JSON。")
+		return
+	}
+
+	to := strings.TrimSpace(input.To)
+
+	if to == "" || !strings.Contains(to, "@") {
+		httpx.Error(w, http.StatusBadRequest, "INVALID_EMAIL", "请输入有效的收件邮箱。")
+		return
+	}
+
+	err := h.platformService.SendEmail(
+		r.Context(),
+		[]string{to},
+		"DreamSite SMTP 测试",
+		"这是一封来自 DreamSite 管理后台的测试邮件。\n\n如果你收到它，说明 SMTP 配置可用。",
+	)
+
+	if err != nil {
+		httpx.JSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+
+	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func RequireToken(token string) func(http.Handler) http.Handler {

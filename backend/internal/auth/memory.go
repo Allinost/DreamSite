@@ -22,11 +22,17 @@ type memorySession struct {
 	ExpiresAt time.Time
 }
 
+type memoryAuthToken struct {
+	UserID    string
+	ExpiresAt time.Time
+}
+
 type MemoryStore struct {
 	mu           sync.RWMutex
 	users        map[string]*memoryUser
 	usersByEmail map[string]*memoryUser
 	sessions     map[string]memorySession
+	tokens       map[string]memoryAuthToken
 	sites        map[string]*memorySite
 	members      map[string]map[string]string
 }
@@ -36,6 +42,7 @@ func NewMemoryStore() *MemoryStore {
 		users:        make(map[string]*memoryUser),
 		usersByEmail: make(map[string]*memoryUser),
 		sessions:     make(map[string]memorySession),
+		tokens:       make(map[string]memoryAuthToken),
 		sites:        make(map[string]*memorySite),
 		members:      make(map[string]map[string]string),
 	}
@@ -206,4 +213,56 @@ func (s *MemoryStore) SiteRole(ctx context.Context, userID string, slug string) 
 	role, ok := members[userID]
 
 	return role, ok, nil
+}
+
+func (s *MemoryStore) SetEmailVerified(ctx context.Context, userID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	user, found := s.users[userID]
+
+	if found {
+		user.EmailVerified = true
+	}
+
+	return nil
+}
+
+func (s *MemoryStore) UpdatePassword(ctx context.Context, userID string, passwordHash string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	user, found := s.users[userID]
+
+	if found {
+		user.PasswordHash = passwordHash
+	}
+
+	return nil
+}
+
+func (s *MemoryStore) CreateAuthToken(ctx context.Context, userID string, kind string, hash string, expiresAt time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.tokens[kind+":"+hash] = memoryAuthToken{UserID: userID, ExpiresAt: expiresAt}
+
+	return nil
+}
+
+func (s *MemoryStore) ConsumeAuthToken(ctx context.Context, kind string, hash string) (string, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	key := kind + ":" + hash
+	token, found := s.tokens[key]
+
+	if !found || token.ExpiresAt.Before(time.Now().UTC()) {
+		delete(s.tokens, key)
+		return "", false, nil
+	}
+
+	delete(s.tokens, key)
+
+	return token.UserID, true, nil
 }

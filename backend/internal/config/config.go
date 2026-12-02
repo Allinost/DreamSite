@@ -20,14 +20,6 @@ type AIConfig struct {
 	NewAPIUserID        string
 }
 
-type SMTPConfig struct {
-	Host     string
-	Port     string
-	Username string
-	Password string
-	From     string
-}
-
 type Config struct {
 	Addr           string
 	Env            string
@@ -39,7 +31,6 @@ type Config struct {
 	PublicBaseURL  string
 	WebBaseURL     string
 	AI             AIConfig
-	SMTP           SMTPConfig
 }
 
 func Load() Config {
@@ -71,13 +62,6 @@ func Load() Config {
 			EmbeddingDim:        envInt("EMBEDDING_DIM", 1024),
 			NewAPISystemToken:   env("NEW_API_SYSTEM_TOKEN", ""),
 			NewAPIUserID:        env("NEW_API_USER_ID", ""),
-		},
-		SMTP: SMTPConfig{
-			Host:     env("DS_SMTP_HOST", ""),
-			Port:     env("DS_SMTP_PORT", "587"),
-			Username: env("DS_SMTP_USERNAME", ""),
-			Password: env("DS_SMTP_PASSWORD", ""),
-			From:     env("DS_SMTP_FROM", ""),
 		},
 	}
 }

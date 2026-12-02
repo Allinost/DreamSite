@@ -11,6 +11,9 @@ import (
 const (
 	SessionTTL     = 30 * 24 * time.Hour
 	MinPasswordLen = 8
+
+	TokenKindVerifyEmail   = "verify_email"
+	TokenKindResetPassword = "reset_password"
 )
 
 var slugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$`)
@@ -172,6 +175,86 @@ func (s *Service) CreateSite(ctx context.Context, userID string, name string, re
 
 func (s *Service) SiteRole(ctx context.Context, userID string, slug string) (string, bool, error) {
 	return s.store.SiteRole(ctx, userID, slug)
+}
+
+func (s *Service) CreateEmailVerification(ctx context.Context, userID string) (string, error) {
+	token, err := randomToken(32)
+
+	if err != nil {
+		return "", err
+	}
+
+	expiresAt := s.now().UTC().Add(24 * time.Hour)
+
+	if err := s.store.CreateAuthToken(ctx, userID, TokenKindVerifyEmail, tokenHash(token), expiresAt); err != nil {
+		return "", err
+	}
+
+	return token, nil
+}
+
+func (s *Service) VerifyEmail(ctx context.Context, token string) error {
+	userID, ok, err := s.store.ConsumeAuthToken(ctx, TokenKindVerifyEmail, tokenHash(strings.TrimSpace(token)))
+
+	if err != nil {
+		return err
+	}
+
+	if !ok {
+		return fmt.Errorf("验证链接无效或已过期")
+	}
+
+	return s.store.SetEmailVerified(ctx, userID)
+}
+
+func (s *Service) RequestPasswordReset(ctx context.Context, email string) (string, bool, error) {
+	user, _, found, err := s.store.FindUserByEmail(ctx, strings.ToLower(strings.TrimSpace(email)))
+
+	if err != nil {
+		return "", false, err
+	}
+
+	if !found {
+		return "", false, nil
+	}
+
+	token, err := randomToken(32)
+
+	if err != nil {
+		return "", false, err
+	}
+
+	expiresAt := s.now().UTC().Add(30 * time.Minute)
+
+	if err := s.store.CreateAuthToken(ctx, user.ID, TokenKindResetPassword, tokenHash(token), expiresAt); err != nil {
+		return "", false, err
+	}
+
+	return token, true, nil
+}
+
+func (s *Service) ResetPassword(ctx context.Context, token string, password string) error {
+	if len(password) < MinPasswordLen {
+		return fmt.Errorf("密码至少需要 %d 位", MinPasswordLen)
+	}
+
+	userID, ok, err := s.store.ConsumeAuthToken(ctx, TokenKindResetPassword, tokenHash(strings.TrimSpace(token)))
+
+	if err != nil {
+		return err
+	}
+
+	if !ok {
+		return fmt.Errorf("重置链接无效或已过期")
+	}
+
+	passwordHash, err := hashPassword(password)
+
+	if err != nil {
+		return err
+	}
+
+	return s.store.UpdatePassword(ctx, userID, passwordHash)
 }
 
 func (s *Service) SeedDemo(ctx context.Context) error {

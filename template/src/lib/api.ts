@@ -2,6 +2,7 @@ export interface AuthUser {
   id: string;
   email: string;
   displayName: string;
+  emailVerified: boolean;
   createdAt: string;
 }
 
@@ -17,6 +18,8 @@ export interface AuthSession {
   authenticated: boolean;
   user: AuthUser;
   sites: AuthSite[];
+  emailSent?: boolean;
+  actionUrl?: string;
 }
 
 const SITE_KEY = 'dreamsite.siteSlug';
@@ -132,6 +135,53 @@ export async function register(
 export async function logout(): Promise<void> {
   await apiFetch('/api/v1/auth/logout', { method: 'POST' });
   clearCurrentSite();
+}
+
+export async function verifyEmail(token: string): Promise<void> {
+  const response = await apiFetch('/api/v1/auth/verify-email', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+  });
+
+  if (!response.ok) {
+    throw new Error(await readApiError(response));
+  }
+}
+
+export async function sendVerification(): Promise<{ emailSent: boolean; actionUrl?: string }> {
+  const response = await apiFetch('/api/v1/auth/send-verification', { method: 'POST' });
+
+  if (!response.ok) {
+    throw new Error(await readApiError(response));
+  }
+
+  return (await response.json()) as { emailSent: boolean; actionUrl?: string };
+}
+
+export async function forgotPassword(
+  email: string,
+): Promise<{ emailSent: boolean; actionUrl?: string }> {
+  const response = await apiFetch('/api/v1/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+
+  if (!response.ok) {
+    throw new Error(await readApiError(response));
+  }
+
+  return (await response.json()) as { emailSent: boolean; actionUrl?: string };
+}
+
+export async function resetPassword(token: string, password: string): Promise<void> {
+  const response = await apiFetch('/api/v1/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ token, password }),
+  });
+
+  if (!response.ok) {
+    throw new Error(await readApiError(response));
+  }
 }
 
 export async function createSite(

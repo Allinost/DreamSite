@@ -26,6 +26,15 @@ const AuthPage = lazy(() =>
 const SitesPage = lazy(() =>
   import('./pages/SitesPage').then((module) => ({ default: module.SitesPage })),
 );
+const ForgotPasswordPage = lazy(() =>
+  import('./pages/AccountFlowPages').then((module) => ({ default: module.ForgotPasswordPage })),
+);
+const ResetPasswordPage = lazy(() =>
+  import('./pages/AccountFlowPages').then((module) => ({ default: module.ResetPasswordPage })),
+);
+const VerifyEmailPage = lazy(() =>
+  import('./pages/AccountFlowPages').then((module) => ({ default: module.VerifyEmailPage })),
+);
 
 function RouteFallback() {
   return (
@@ -56,6 +65,9 @@ createRoot(root).render(
         { path: '/login', element: withFallback(<AuthPage mode="login" />) },
         { path: '/register', element: withFallback(<AuthPage mode="register" />) },
         { path: '/sites', element: withFallback(<SitesPage />) },
+        { path: '/forgot-password', element: withFallback(<ForgotPasswordPage />) },
+        { path: '/reset-password', element: withFallback(<ResetPasswordPage />) },
+        { path: '/verify-email', element: withFallback(<VerifyEmailPage />) },
         { path: '/modules', element: withFallback(<ModulesPage />) },
         { path: '/themes', element: withFallback(<ThemesPage />) },
         { path: '/start', element: withFallback(<StartPage />) },

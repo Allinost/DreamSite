@@ -28,7 +28,7 @@ func newHandler(t *testing.T) http.Handler {
 	}
 
 	service := settings.NewService(settings.NewMemoryStore(), cipher)
-	handler := admin.NewHandler(service, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := admin.NewHandler(service, nil, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	return admin.RequireToken("test-token")(http.HandlerFunc(handler.Get))
 }
@@ -70,7 +70,7 @@ func TestAdminPutSettings(t *testing.T) {
 	}
 
 	service := settings.NewService(settings.NewMemoryStore(), cipher)
-	handler := admin.NewHandler(service, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := admin.NewHandler(service, nil, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	router := admin.RequireToken("test-token")(http.HandlerFunc(handler.Put))
 	request := httptest.NewRequest(
 		http.MethodPut,
@@ -129,7 +129,7 @@ func TestAdminQuotaHistory(t *testing.T) {
 		}
 	}
 
-	handler := admin.NewHandler(nil, nil, nil, nil, history, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := admin.NewHandler(nil, nil, nil, nil, history, nil, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/admin/quota/history?days=7", nil)
 	recorder := httptest.NewRecorder()
 
@@ -154,7 +154,7 @@ func TestAdminQuotaHistory(t *testing.T) {
 }
 
 func TestAdminQuotaHistoryClampsDays(t *testing.T) {
-	handler := admin.NewHandler(nil, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := admin.NewHandler(nil, nil, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/admin/quota/history?days=999", nil)
 	recorder := httptest.NewRecorder()
 
@@ -182,7 +182,7 @@ func TestAdminNotifications(t *testing.T) {
 		notify.SMTPConfig{},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 	)
-	handler := admin.NewHandler(nil, nil, nil, nil, nil, notifyService, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := admin.NewHandler(nil, nil, nil, nil, nil, notifyService, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	getRequest := httptest.NewRequest(http.MethodGet, "/api/v1/admin/notifications", nil)
 	getRecorder := httptest.NewRecorder()

@@ -1,7 +1,7 @@
 # 10 · 用户登录与多站点切换设计
 
-> 状态：MVP 已实现账号密码登录、HttpOnly Cookie 会话、站点列表/新建与 `X-DS-Site` 切换；邮箱验证、找回密码、OAuth 登录、邀请成员仍按本文后续阶段推进。
-> 当前实现：`backend/internal/auth`、`/api/v1/auth/*`、`/api/v1/me/sites`、`/login`、`/register`、`/sites`。
+> 状态：MVP 已实现账号密码登录、HttpOnly Cookie 会话、站点列表/新建与 `X-DS-Site` 切换；邮箱验证与找回密码已接入一次性 token 和管理后台 SMTP 配置。OAuth 登录、邀请成员仍按本文后续阶段推进。
+> 当前实现：`backend/internal/auth`、`backend/internal/platform`、`/api/v1/auth/*`、`/api/v1/me/sites`、`/api/v1/admin/system`、`/login`、`/register`、`/sites`、`/verify-email`、`/forgot-password`、`/reset-password`。
 
 ## 1. 范围
 
