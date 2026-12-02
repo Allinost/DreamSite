@@ -310,3 +310,46 @@ func (s *PostgresStore) ConsumeAuthToken(ctx context.Context, kind string, hash 
 
 	return userID, true, nil
 }
+
+func (s *PostgresStore) FindUserByOAuth(ctx context.Context, provider string, accountID string) (User, bool, error) {
+	var user User
+
+	err := s.pool.QueryRow(
+		ctx,
+		`SELECT u.id::text, u.email, u.display_name, u.email_verified_at IS NOT NULL, u.created_at
+		 FROM user_oauth_accounts a
+		 JOIN users u ON u.id = a.user_id
+		 WHERE a.provider = $1 AND a.provider_account_id = $2`,
+		provider,
+		accountID,
+	).Scan(&user.ID, &user.Email, &user.DisplayName, &user.EmailVerified, &user.CreatedAt)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, false, nil
+	}
+
+	if err != nil {
+		return User{}, false, fmt.Errorf("find user by oauth: %w", err)
+	}
+
+	return user, true, nil
+}
+
+func (s *PostgresStore) LinkOAuthAccount(ctx context.Context, userID string, provider string, accountID string) error {
+	_, err := s.pool.Exec(
+		ctx,
+		`INSERT INTO user_oauth_accounts (user_id, provider, provider_account_id)
+		 VALUES ($1::uuid, $2, $3)
+		 ON CONFLICT (provider, provider_account_id) DO UPDATE
+		 SET user_id = EXCLUDED.user_id`,
+		userID,
+		provider,
+		accountID,
+	)
+
+	if err != nil {
+		return fmt.Errorf("link oauth account: %w", err)
+	}
+
+	return nil
+}

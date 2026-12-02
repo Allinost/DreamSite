@@ -51,6 +51,12 @@ func (s *Service) Public(ctx context.Context) (Public, bool, error) {
 		PublicBaseURL:            firstNonEmpty(stored.PublicBaseURL, s.fallbackPublicURL),
 		WebBaseURL:               firstNonEmpty(stored.WebBaseURL, s.fallbackWebURL),
 		EmailVerificationEnabled: stored.EmailVerificationEnabled,
+		GitHubEnabled:            stored.GitHubEnabled,
+		GitHubClientID:           stored.GitHubClientID,
+		HasGitHubSecret:          stored.GitHubClientSecretEncrypted != "",
+		GoogleEnabled:            stored.GoogleEnabled,
+		GoogleClientID:           stored.GoogleClientID,
+		HasGoogleSecret:          stored.GoogleClientSecretEncrypted != "",
 		UpdatedAt:                stored.UpdatedAt,
 	}, true, nil
 }
@@ -67,9 +73,13 @@ func (s *Service) Save(ctx context.Context, input SaveInput) (Public, error) {
 	}
 
 	encrypted := ""
+	githubSecret := ""
+	googleSecret := ""
 
 	if found {
 		encrypted = existing.SMTPPasswordEncrypted
+		githubSecret = existing.GitHubClientSecretEncrypted
+		googleSecret = existing.GoogleClientSecretEncrypted
 	}
 
 	switch {
@@ -83,16 +93,44 @@ func (s *Service) Save(ctx context.Context, input SaveInput) (Public, error) {
 		}
 	}
 
+	switch {
+	case input.ClearGitHubSecret:
+		githubSecret = ""
+	case strings.TrimSpace(input.GitHubClientSecret) != "":
+		githubSecret, err = s.cipher.Encrypt(strings.TrimSpace(input.GitHubClientSecret))
+
+		if err != nil {
+			return Public{}, fmt.Errorf("encrypt GitHub client secret: %w", err)
+		}
+	}
+
+	switch {
+	case input.ClearGoogleSecret:
+		googleSecret = ""
+	case strings.TrimSpace(input.GoogleClientSecret) != "":
+		googleSecret, err = s.cipher.Encrypt(strings.TrimSpace(input.GoogleClientSecret))
+
+		if err != nil {
+			return Public{}, fmt.Errorf("encrypt Google client secret: %w", err)
+		}
+	}
+
 	stored := Stored{
-		SMTPHost:                 strings.TrimSpace(input.SMTPHost),
-		SMTPPort:                 defaultPort(input.SMTPPort),
-		SMTPUsername:             strings.TrimSpace(input.SMTPUsername),
-		SMTPPasswordEncrypted:    encrypted,
-		SMTPFrom:                 strings.TrimSpace(input.SMTPFrom),
-		PublicBaseURL:            strings.TrimRight(strings.TrimSpace(input.PublicBaseURL), "/"),
-		WebBaseURL:               strings.TrimRight(strings.TrimSpace(input.WebBaseURL), "/"),
-		EmailVerificationEnabled: input.EmailVerificationEnabled,
-		UpdatedAt:                s.now().UTC(),
+		SMTPHost:                    strings.TrimSpace(input.SMTPHost),
+		SMTPPort:                    defaultPort(input.SMTPPort),
+		SMTPUsername:                strings.TrimSpace(input.SMTPUsername),
+		SMTPPasswordEncrypted:       encrypted,
+		SMTPFrom:                    strings.TrimSpace(input.SMTPFrom),
+		PublicBaseURL:               strings.TrimRight(strings.TrimSpace(input.PublicBaseURL), "/"),
+		WebBaseURL:                  strings.TrimRight(strings.TrimSpace(input.WebBaseURL), "/"),
+		EmailVerificationEnabled:    input.EmailVerificationEnabled,
+		GitHubEnabled:               input.GitHubEnabled,
+		GitHubClientID:              strings.TrimSpace(input.GitHubClientID),
+		GitHubClientSecretEncrypted: githubSecret,
+		GoogleEnabled:               input.GoogleEnabled,
+		GoogleClientID:              strings.TrimSpace(input.GoogleClientID),
+		GoogleClientSecretEncrypted: googleSecret,
+		UpdatedAt:                   s.now().UTC(),
 	}
 
 	if err := s.store.Save(ctx, stored); err != nil {
@@ -128,6 +166,84 @@ func (s *Service) SMTP(ctx context.Context) (SMTPConfig, error) {
 		Password: password,
 		From:     strings.TrimSpace(stored.SMTPFrom),
 	}, nil
+}
+
+func (s *Service) EnabledOAuthProviders(ctx context.Context) ([]PublicOAuthProvider, error) {
+	stored, found, err := s.store.Load(ctx)
+
+	if err != nil || !found {
+		return []PublicOAuthProvider{}, err
+	}
+
+	providers := make([]PublicOAuthProvider, 0, 2)
+
+	if stored.GitHubEnabled {
+		providers = append(providers, PublicOAuthProvider{Provider: "github", Label: "GitHub"})
+	}
+
+	if stored.GoogleEnabled {
+		providers = append(providers, PublicOAuthProvider{Provider: "google", Label: "Google"})
+	}
+
+	return providers, nil
+}
+
+func (s *Service) OAuthConfig(ctx context.Context, provider string) (OAuthConfig, bool, error) {
+	stored, found, err := s.store.Load(ctx)
+
+	if err != nil || !found {
+		return OAuthConfig{}, false, err
+	}
+
+	var (
+		enabled     bool
+		clientID    string
+		secretValue string
+		config      OAuthConfig
+	)
+
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "github":
+		enabled = stored.GitHubEnabled
+		clientID = stored.GitHubClientID
+		secretValue = stored.GitHubClientSecretEncrypted
+		config = OAuthConfig{
+			Provider:     "github",
+			AuthorizeURL: "https://github.com/login/oauth/authorize",
+			TokenURL:     "https://github.com/login/oauth/access_token",
+			UserinfoURL:  "https://api.github.com/user",
+			EmailsURL:    "https://api.github.com/user/emails",
+			Scopes:       "read:user user:email",
+		}
+	case "google":
+		enabled = stored.GoogleEnabled
+		clientID = stored.GoogleClientID
+		secretValue = stored.GoogleClientSecretEncrypted
+		config = OAuthConfig{
+			Provider:     "google",
+			AuthorizeURL: "https://accounts.google.com/o/oauth2/v2/auth",
+			TokenURL:     "https://oauth2.googleapis.com/token",
+			UserinfoURL:  "https://openidconnect.googleapis.com/v1/userinfo",
+			Scopes:       "openid email profile",
+		}
+	default:
+		return OAuthConfig{}, false, nil
+	}
+
+	if !enabled || clientID == "" || secretValue == "" {
+		return OAuthConfig{}, false, nil
+	}
+
+	secret, err := s.cipher.Decrypt(secretValue)
+
+	if err != nil {
+		return OAuthConfig{}, false, fmt.Errorf("decrypt OAuth client secret: %w", err)
+	}
+
+	config.ClientID = clientID
+	config.ClientSecret = secret
+
+	return config, true, nil
 }
 
 func (s *Service) SendEmail(ctx context.Context, to []string, subject string, body string) error {
@@ -188,6 +304,14 @@ func validate(input SaveInput) error {
 
 	if from != "" && !strings.Contains(from, "@") {
 		return fmt.Errorf("发件人邮箱格式不正确")
+	}
+
+	if input.GitHubEnabled && strings.TrimSpace(input.GitHubClientID) == "" {
+		return fmt.Errorf("启用 GitHub 登录前需要填写 Client ID")
+	}
+
+	if input.GoogleEnabled && strings.TrimSpace(input.GoogleClientID) == "" {
+		return fmt.Errorf("启用 Google 登录前需要填写 Client ID")
 	}
 
 	return nil

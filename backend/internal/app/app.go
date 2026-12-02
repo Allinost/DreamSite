@@ -18,6 +18,7 @@ import (
 	"dreamsite/backend/internal/notify"
 	"dreamsite/backend/internal/platform"
 	"dreamsite/backend/internal/quota"
+	"dreamsite/backend/internal/ratelimit"
 	"dreamsite/backend/internal/secrets"
 	"dreamsite/backend/internal/settings"
 	"dreamsite/backend/internal/site"
@@ -218,15 +219,19 @@ func New(cfg config.Config, logger *slog.Logger) http.Handler {
 		if authService != nil {
 			authHandler := auth.NewHandler(authService, platformService, !cfg.IsDevelopment(), cfg.IsDevelopment())
 			authMiddleware := auth.NewMiddleware(authService, cfg.AdminToken, cfg.SiteSlug)
+			authLimiter := ratelimit.New(20, time.Minute)
 
-			r.Post("/auth/register", authHandler.Register)
-			r.Post("/auth/login", authHandler.Login)
+			r.With(authLimiter.Middleware).Post("/auth/register", authHandler.Register)
+			r.With(authLimiter.Middleware).Post("/auth/login", authHandler.Login)
 			r.Post("/auth/logout", authHandler.Logout)
 			r.Get("/auth/session", authHandler.Session)
-			r.Post("/auth/verify-email", authHandler.VerifyEmail)
-			r.Post("/auth/send-verification", authHandler.SendVerification)
-			r.Post("/auth/forgot-password", authHandler.ForgotPassword)
-			r.Post("/auth/reset-password", authHandler.ResetPassword)
+			r.With(authLimiter.Middleware).Post("/auth/verify-email", authHandler.VerifyEmail)
+			r.With(authLimiter.Middleware).Post("/auth/send-verification", authHandler.SendVerification)
+			r.With(authLimiter.Middleware).Post("/auth/forgot-password", authHandler.ForgotPassword)
+			r.With(authLimiter.Middleware).Post("/auth/reset-password", authHandler.ResetPassword)
+			r.Get("/auth/oauth/providers", authHandler.ListOAuthProviders)
+			r.Get("/auth/oauth/{provider}/start", authHandler.StartOAuthLogin)
+			r.Get("/auth/oauth/{provider}/callback", authHandler.OAuthLoginCallback)
 			r.Get("/me/sites", authHandler.ListSites)
 			r.Post("/me/sites", authHandler.CreateSite)
 

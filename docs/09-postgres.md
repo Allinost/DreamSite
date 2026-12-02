@@ -75,9 +75,23 @@ site_members ──N── sites ──1── site_ai_settings ──N── ai
 | smtp_from | text | 发件人 |
 | public_base_url / web_base_url | text | OAuth 回调与邮件链接使用的公开地址 |
 | email_verification_enabled | boolean | 邮箱验证开关 |
+| github_enabled / github_client_id / github_client_secret_encrypted | boolean/text/text | GitHub 登录 |
+| google_enabled / google_client_id / google_client_secret_encrypted | boolean/text/text | Google 登录 |
 | updated_at | timestamptz | 更新时间 |
 
 平台设置只允许携带 `X-Admin-Token` 的请求读写，站点 owner 会话访问会返回 403。
+
+### user_oauth_accounts
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| id | uuid pk | 绑定 |
+| user_id | uuid fk users | 用户 |
+| provider | text | `github` / `google` |
+| provider_account_id | text | 供应商用户 ID |
+| created_at | timestamptz | 创建时间 |
+
+唯一键 `(provider, provider_account_id)`。OAuth 登录按该表匹配用户；没有绑定时按邮箱匹配，仍没有则创建新用户并生成默认站点。
 
 ### sites
 

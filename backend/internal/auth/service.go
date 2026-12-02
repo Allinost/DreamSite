@@ -3,8 +3,10 @@ package auth
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -19,12 +21,20 @@ const (
 var slugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$`)
 
 type Service struct {
-	store Store
-	now   func() time.Time
+	store       Store
+	now         func() time.Time
+	httpClient  *http.Client
+	oauthMu     sync.Mutex
+	oauthStates map[string]oauthLoginState
 }
 
 func NewService(store Store) *Service {
-	return &Service{store: store, now: time.Now}
+	return &Service{
+		store:       store,
+		now:         time.Now,
+		httpClient:  &http.Client{Timeout: 15 * time.Second},
+		oauthStates: make(map[string]oauthLoginState),
+	}
 }
 
 func (s *Service) Register(ctx context.Context, email string, password string, displayName string) (string, User, []Site, error) {

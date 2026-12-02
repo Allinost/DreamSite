@@ -80,3 +80,48 @@ func TestDefaultsAndMissingSMTP(t *testing.T) {
 		t.Fatal("send without SMTP should fail")
 	}
 }
+
+func TestOAuthProviderSettings(t *testing.T) {
+	service := newService(t)
+	ctx := context.Background()
+
+	public, err := service.Save(ctx, platform.SaveInput{
+		GitHubEnabled:      true,
+		GitHubClientID:     "github-client",
+		GitHubClientSecret: "github-secret",
+		GoogleEnabled:      true,
+		GoogleClientID:     "google-client",
+		GoogleClientSecret: "google-secret",
+	})
+
+	if err != nil {
+		t.Fatalf("save: %v", err)
+	}
+
+	if !public.GitHubEnabled || !public.HasGitHubSecret || !public.GoogleEnabled || !public.HasGoogleSecret {
+		t.Fatalf("unexpected public settings: %+v", public)
+	}
+
+	providers, err := service.EnabledOAuthProviders(ctx)
+
+	if err != nil || len(providers) != 2 {
+		t.Fatalf("unexpected providers: %+v %v", providers, err)
+	}
+
+	github, found, err := service.OAuthConfig(ctx, "github")
+
+	if err != nil || !found || github.ClientSecret != "github-secret" {
+		t.Fatalf("unexpected github config: %+v %v %v", github, found, err)
+	}
+
+	if github.AuthorizeURL != "https://github.com/login/oauth/authorize" ||
+		github.UserinfoURL != "https://api.github.com/user" {
+		t.Fatalf("unexpected github endpoints: %+v", github)
+	}
+
+	google, found, err := service.OAuthConfig(ctx, "google")
+
+	if err != nil || !found || google.ClientID != "google-client" || google.ClientSecret != "google-secret" {
+		t.Fatalf("unexpected google config: %+v %v %v", google, found, err)
+	}
+}

@@ -14,6 +14,17 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
 
+CREATE TABLE IF NOT EXISTS user_oauth_accounts (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    provider text NOT NULL,
+    provider_account_id text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (provider, provider_account_id)
+);
+
+CREATE INDEX IF NOT EXISTS user_oauth_accounts_user_idx ON user_oauth_accounts (user_id);
+
 CREATE TABLE IF NOT EXISTS user_sessions (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -50,8 +61,21 @@ CREATE TABLE IF NOT EXISTS platform_settings (
     public_base_url text NOT NULL DEFAULT '',
     web_base_url text NOT NULL DEFAULT '',
     email_verification_enabled boolean NOT NULL DEFAULT false,
+    github_enabled boolean NOT NULL DEFAULT false,
+    github_client_id text NOT NULL DEFAULT '',
+    github_client_secret_encrypted text NOT NULL DEFAULT '',
+    google_enabled boolean NOT NULL DEFAULT false,
+    google_client_id text NOT NULL DEFAULT '',
+    google_client_secret_encrypted text NOT NULL DEFAULT '',
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS github_enabled boolean NOT NULL DEFAULT false;
+ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS github_client_id text NOT NULL DEFAULT '';
+ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS github_client_secret_encrypted text NOT NULL DEFAULT '';
+ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS google_enabled boolean NOT NULL DEFAULT false;
+ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS google_client_id text NOT NULL DEFAULT '';
+ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS google_client_secret_encrypted text NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS sites (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -228,6 +228,9 @@ POST   /api/v1/auth/verify-email              验证邮箱
 POST   /api/v1/auth/send-verification         重新发送验证邮件
 POST   /api/v1/auth/forgot-password           申请密码重置
 POST   /api/v1/auth/reset-password            使用 token 重置密码
+GET    /api/v1/auth/oauth/providers           已启用的登录 OAuth 供应商
+GET    /api/v1/auth/oauth/{provider}/start    GitHub / Google 登录授权
+GET    /api/v1/auth/oauth/{provider}/callback OAuth 登录回调
 GET    /api/v1/me/sites                       我的站点
 POST   /api/v1/me/sites                       新建站点
 
@@ -496,6 +499,8 @@ ai_bindings 1 ──< site_ai_settings >── 1 sites
 - 用户绑定多个供应商时，站点可分别选择 New API、其他 OpenAI-compatible 或 Ollama。
 - **绑定方式**：支持 `auth_type=api_key` 与 `auth_type=oauth`。OAuth 使用标准授权码流程：`/api/v1/admin/oauth/start` 生成带 state 的授权地址，回调校验 state 后交换 token，access/refresh token 加密存储；访问令牌过期时自动用 refresh token 刷新。OAuth 授权地址、令牌地址、Client ID/Secret 与回调地址均在 `/manage` 配置，适配支持标准 OAuth 2.0 的供应商。
 - **低余额通知**：每次余量查询成功后检查阈值；低于阈值且超过冷却时间时，向 Webhook（通用 JSON / 企业微信 / 钉钉）或 SMTP 邮箱发送提醒，并记录 `last_alert_at`。SMTP 在 `/manage → 系统设置` 配置，Webhook 与收件人在站点通知面板配置。
+- **登录 OAuth**：GitHub / Google 使用标准 OAuth 2.0 授权码流程；`/api/v1/auth/oauth/{provider}/start` 生成带 state 的授权地址，回调校验 state 后交换 token、读取用户信息、按「OAuth 账号 → 邮箱」顺序匹配或创建用户，并写入 `user_oauth_accounts`。Client ID/Secret 在 `/manage → 系统设置` 配置。
+- **登录限流**：注册、登录、邮箱验证、找回密码、重置密码按 IP 限流，默认 20 次/分钟，超过返回 429 `RATE_LIMITED`。
 
 ### 10.7 配置
 

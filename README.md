@@ -72,7 +72,9 @@ Phase 0 骨架已可运行：
 - AI OAuth：支持标准 OAuth 2.0 授权码流程，access/refresh token 加密保存并自动刷新；New API 无标准 OAuth 时仍用 API Key。
 - 账号与多站点：邮箱密码注册/登录、HttpOnly Cookie 会话、`/sites` 站点列表与新建、`X-DS-Site` 切换、`site_members` owner 权限；演示账号 `demo@dreamsite.local` / `dreamsite123`。
 - 账号安全：邮箱验证、重新发送验证、找回密码与一次性重置 token；SMTP 在 `/manage → 系统设置` 配置，开发环境未配置 SMTP 时会返回测试链接。
-- 平台设置：`/manage` 底部可配置平台 SMTP、Public/Web 地址与邮箱验证开关，需要 `DS_ADMIN_TOKEN`。
+- OAuth 登录：GitHub / Google 授权码登录，Client ID/Secret 在 `/manage → 系统设置` 配置；按 OAuth 账号或邮箱匹配用户，自动创建默认站点。
+- 登录限流：注册、登录、验证、找回密码按 IP 20 次/分钟。
+- 平台设置：`/manage` 底部可配置平台 SMTP、Public/Web 地址、邮箱验证开关与 OAuth 登录，需要 `DS_ADMIN_TOKEN`。
 - 订单身份配置：`identity.json` 管理使用者 / 角色 / 欢迎语，template 与订单共用。
 - 首页网格布局编辑：调整模块顺序、显示大小、隐藏/恢复；登录管理令牌后可保存到订单 `site_layout`，否则保存在浏览器。
 - 订单 CLI：新建、校验、列表检查；示例订单 `DS-20261201-0001`。
@@ -86,7 +88,7 @@ Phase 0 骨架已可运行：
 - 测试：Vitest（配置/模块注册表）+ Go httptest（健康检查/站点/SSE/CORS/余量/通知/OAuth）。
 - 用户登录与多站点切换：MVP 已实现，设计稿见 [docs/10-user-auth-design.md](docs/10-user-auth-design.md)。
 
-尚未实现：OAuth 登录、邀请成员、公开站点按 slug/域名路由、RSS 抓取、订单构建/部署、素材流水线、ComfyUI/TTS 接入。详见 [docs/08-implementation.md](docs/08-implementation.md)。
+尚未实现：邀请成员、editor/viewer 权限、公开站点按 slug/域名路由、RSS 抓取、订单构建/部署、素材流水线、ComfyUI/TTS 接入。详见 [docs/08-implementation.md](docs/08-implementation.md)。
 
 ## 订单
 

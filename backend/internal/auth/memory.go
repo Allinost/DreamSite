@@ -33,6 +33,7 @@ type MemoryStore struct {
 	usersByEmail map[string]*memoryUser
 	sessions     map[string]memorySession
 	tokens       map[string]memoryAuthToken
+	oauthUsers   map[string]string
 	sites        map[string]*memorySite
 	members      map[string]map[string]string
 }
@@ -43,6 +44,7 @@ func NewMemoryStore() *MemoryStore {
 		usersByEmail: make(map[string]*memoryUser),
 		sessions:     make(map[string]memorySession),
 		tokens:       make(map[string]memoryAuthToken),
+		oauthUsers:   make(map[string]string),
 		sites:        make(map[string]*memorySite),
 		members:      make(map[string]map[string]string),
 	}
@@ -265,4 +267,32 @@ func (s *MemoryStore) ConsumeAuthToken(ctx context.Context, kind string, hash st
 	delete(s.tokens, key)
 
 	return token.UserID, true, nil
+}
+
+func (s *MemoryStore) FindUserByOAuth(ctx context.Context, provider string, accountID string) (User, bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	userID, found := s.oauthUsers[provider+":"+accountID]
+
+	if !found {
+		return User{}, false, nil
+	}
+
+	user, found := s.users[userID]
+
+	if !found {
+		return User{}, false, nil
+	}
+
+	return user.User, true, nil
+}
+
+func (s *MemoryStore) LinkOAuthAccount(ctx context.Context, userID string, provider string, accountID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.oauthUsers[provider+":"+accountID] = userID
+
+	return nil
 }

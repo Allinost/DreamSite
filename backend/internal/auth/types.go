@@ -37,4 +37,6 @@ type Store interface {
 	UpdatePassword(ctx context.Context, userID string, passwordHash string) error
 	CreateAuthToken(ctx context.Context, userID string, kind string, hash string, expiresAt time.Time) error
 	ConsumeAuthToken(ctx context.Context, kind string, hash string) (string, bool, error)
+	FindUserByOAuth(ctx context.Context, provider string, accountID string) (User, bool, error)
+	LinkOAuthAccount(ctx context.Context, userID string, provider string, accountID string) error
 }

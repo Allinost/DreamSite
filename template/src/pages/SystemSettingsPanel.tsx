@@ -23,6 +23,12 @@ interface SystemSettings {
   publicBaseUrl: string;
   webBaseUrl: string;
   emailVerificationEnabled: boolean;
+  githubEnabled: boolean;
+  githubClientId: string;
+  hasGithubSecret: boolean;
+  googleEnabled: boolean;
+  googleClientId: string;
+  hasGoogleSecret: boolean;
   updatedAt: string;
   configured: boolean;
 }
@@ -60,6 +66,14 @@ export function SystemSettingsPanel() {
   const [publicBaseUrl, setPublicBaseUrl] = useState('');
   const [webBaseUrl, setWebBaseUrl] = useState('');
   const [emailVerificationEnabled, setEmailVerificationEnabled] = useState(true);
+  const [githubEnabled, setGithubEnabled] = useState(false);
+  const [githubClientId, setGithubClientId] = useState('');
+  const [githubClientSecret, setGithubClientSecret] = useState('');
+  const [clearGithubSecret, setClearGithubSecret] = useState(false);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [googleClientId, setGoogleClientId] = useState('');
+  const [googleClientSecret, setGoogleClientSecret] = useState('');
+  const [clearGoogleSecret, setClearGoogleSecret] = useState(false);
   const [current, setCurrent] = useState<SystemSettings | null>(null);
   const [testTo, setTestTo] = useState('');
   const [status, setStatus] = useState<Status>(null);
@@ -100,6 +114,10 @@ export function SystemSettingsPanel() {
       setPublicBaseUrl(data.publicBaseUrl || '');
       setWebBaseUrl(data.webBaseUrl || '');
       setEmailVerificationEnabled(data.emailVerificationEnabled);
+      setGithubEnabled(data.githubEnabled);
+      setGithubClientId(data.githubClientId || '');
+      setGoogleEnabled(data.googleEnabled);
+      setGoogleClientId(data.googleClientId || '');
       setSmtpPassword('');
       setClearSmtpPassword(false);
       setStatus({ tone: 'success', text: '已读取平台设置。' });
@@ -134,12 +152,24 @@ export function SystemSettingsPanel() {
           publicBaseUrl,
           webBaseUrl,
           emailVerificationEnabled,
+          githubEnabled,
+          githubClientId,
+          githubClientSecret,
+          clearGithubSecret,
+          googleEnabled,
+          googleClientId,
+          googleClientSecret,
+          clearGoogleSecret,
         }),
       })) as SystemSettings;
 
       setCurrent(data);
       setSmtpPassword('');
       setClearSmtpPassword(false);
+      setGithubClientSecret('');
+      setClearGithubSecret(false);
+      setGoogleClientSecret('');
+      setClearGoogleSecret(false);
       setStatus({ tone: 'success', text: '平台设置已保存。' });
     } catch (error) {
       setStatus({ tone: 'error', text: error instanceof Error ? error.message : '保存失败' });
@@ -300,6 +330,103 @@ export function SystemSettingsPanel() {
         />
         启用邮箱验证流程
       </label>
+
+      <div className="mt-5 rounded-[var(--ds-radius-md)] border border-dashed border-[var(--ds-color-border)] p-3">
+        <p className="text-[11px] font-medium text-[var(--ds-color-text)]">OAuth 登录</p>
+        <p className="mt-1 text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
+          在 GitHub / Google 创建 OAuth App，回调地址填写 `Public API 地址 +
+          /api/v1/auth/oauth/github/callback` 或 `/api/v1/auth/oauth/google/callback`。Client Secret
+          加密保存。
+        </p>
+
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-[var(--ds-radius-md)] bg-[var(--ds-color-bg)] p-3">
+            <label className="inline-flex items-center gap-2 text-[11px] text-[var(--ds-color-text)]">
+              <input
+                type="checkbox"
+                checked={githubEnabled}
+                onChange={(event) => setGithubEnabled(event.target.checked)}
+                className="size-3.5 accent-[var(--ds-color-brand)]"
+              />
+              启用 GitHub 登录
+            </label>
+            <label className="mt-3 block text-xs text-[var(--ds-color-text-muted)]">
+              GitHub Client ID
+              <input
+                className={fieldClass}
+                value={githubClientId}
+                onChange={(event) => setGithubClientId(event.target.value)}
+                placeholder="Iv1...."
+              />
+            </label>
+            <label className="mt-3 block text-xs text-[var(--ds-color-text-muted)]">
+              GitHub Client Secret
+              <input
+                className={fieldClass}
+                type="password"
+                value={githubClientSecret}
+                onChange={(event) => setGithubClientSecret(event.target.value)}
+                placeholder={current?.hasGithubSecret ? '已保存，留空保持不变' : 'Client Secret'}
+                autoComplete="new-password"
+              />
+            </label>
+            {current?.hasGithubSecret ? (
+              <label className="mt-2 inline-flex items-center gap-2 text-[10px] text-[var(--ds-color-text-muted)]">
+                <input
+                  type="checkbox"
+                  checked={clearGithubSecret}
+                  onChange={(event) => setClearGithubSecret(event.target.checked)}
+                  className="size-3.5 accent-[var(--ds-color-brand)]"
+                />
+                清除 GitHub Secret
+              </label>
+            ) : null}
+          </div>
+
+          <div className="rounded-[var(--ds-radius-md)] bg-[var(--ds-color-bg)] p-3">
+            <label className="inline-flex items-center gap-2 text-[11px] text-[var(--ds-color-text)]">
+              <input
+                type="checkbox"
+                checked={googleEnabled}
+                onChange={(event) => setGoogleEnabled(event.target.checked)}
+                className="size-3.5 accent-[var(--ds-color-brand)]"
+              />
+              启用 Google 登录
+            </label>
+            <label className="mt-3 block text-xs text-[var(--ds-color-text-muted)]">
+              Google Client ID
+              <input
+                className={fieldClass}
+                value={googleClientId}
+                onChange={(event) => setGoogleClientId(event.target.value)}
+                placeholder="....apps.googleusercontent.com"
+              />
+            </label>
+            <label className="mt-3 block text-xs text-[var(--ds-color-text-muted)]">
+              Google Client Secret
+              <input
+                className={fieldClass}
+                type="password"
+                value={googleClientSecret}
+                onChange={(event) => setGoogleClientSecret(event.target.value)}
+                placeholder={current?.hasGoogleSecret ? '已保存，留空保持不变' : 'Client Secret'}
+                autoComplete="new-password"
+              />
+            </label>
+            {current?.hasGoogleSecret ? (
+              <label className="mt-2 inline-flex items-center gap-2 text-[10px] text-[var(--ds-color-text-muted)]">
+                <input
+                  type="checkbox"
+                  checked={clearGoogleSecret}
+                  onChange={(event) => setClearGoogleSecret(event.target.checked)}
+                  className="size-3.5 accent-[var(--ds-color-brand)]"
+                />
+                清除 Google Secret
+              </label>
+            ) : null}
+          </div>
+        </div>
+      </div>
 
       <div className="mt-5 flex flex-wrap items-end gap-3 rounded-[var(--ds-radius-md)] border border-dashed border-[var(--ds-color-border)] p-3">
         <label className="min-w-48 flex-1 text-xs text-[var(--ds-color-text-muted)]">

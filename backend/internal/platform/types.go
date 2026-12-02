@@ -6,15 +6,21 @@ import (
 )
 
 type Stored struct {
-	SMTPHost                 string
-	SMTPPort                 string
-	SMTPUsername             string
-	SMTPPasswordEncrypted    string
-	SMTPFrom                 string
-	PublicBaseURL            string
-	WebBaseURL               string
-	EmailVerificationEnabled bool
-	UpdatedAt                time.Time
+	SMTPHost                    string
+	SMTPPort                    string
+	SMTPUsername                string
+	SMTPPasswordEncrypted       string
+	SMTPFrom                    string
+	PublicBaseURL               string
+	WebBaseURL                  string
+	EmailVerificationEnabled    bool
+	GitHubEnabled               bool
+	GitHubClientID              string
+	GitHubClientSecretEncrypted string
+	GoogleEnabled               bool
+	GoogleClientID              string
+	GoogleClientSecretEncrypted string
+	UpdatedAt                   time.Time
 }
 
 type Public struct {
@@ -26,6 +32,12 @@ type Public struct {
 	PublicBaseURL            string    `json:"publicBaseUrl"`
 	WebBaseURL               string    `json:"webBaseUrl"`
 	EmailVerificationEnabled bool      `json:"emailVerificationEnabled"`
+	GitHubEnabled            bool      `json:"githubEnabled"`
+	GitHubClientID           string    `json:"githubClientId"`
+	HasGitHubSecret          bool      `json:"hasGithubSecret"`
+	GoogleEnabled            bool      `json:"googleEnabled"`
+	GoogleClientID           string    `json:"googleClientId"`
+	HasGoogleSecret          bool      `json:"hasGoogleSecret"`
 	UpdatedAt                time.Time `json:"updatedAt"`
 }
 
@@ -39,6 +51,14 @@ type SaveInput struct {
 	PublicBaseURL            string `json:"publicBaseUrl"`
 	WebBaseURL               string `json:"webBaseUrl"`
 	EmailVerificationEnabled bool   `json:"emailVerificationEnabled"`
+	GitHubEnabled            bool   `json:"githubEnabled"`
+	GitHubClientID           string `json:"githubClientId"`
+	GitHubClientSecret       string `json:"githubClientSecret"`
+	ClearGitHubSecret        bool   `json:"clearGithubSecret"`
+	GoogleEnabled            bool   `json:"googleEnabled"`
+	GoogleClientID           string `json:"googleClientId"`
+	GoogleClientSecret       string `json:"googleClientSecret"`
+	ClearGoogleSecret        bool   `json:"clearGoogleSecret"`
 }
 
 type SMTPConfig struct {
@@ -47,6 +67,22 @@ type SMTPConfig struct {
 	Username string
 	Password string
 	From     string
+}
+
+type OAuthConfig struct {
+	Provider     string
+	ClientID     string
+	ClientSecret string
+	AuthorizeURL string
+	TokenURL     string
+	UserinfoURL  string
+	EmailsURL    string
+	Scopes       string
+}
+
+type PublicOAuthProvider struct {
+	Provider string `json:"provider"`
+	Label    string `json:"label"`
 }
 
 func (c SMTPConfig) Enabled() bool {

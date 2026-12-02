@@ -1,15 +1,19 @@
 import { Button, cn, PageFrame } from '@dreamsite/baseline';
 import { CheckCircle2, Loader2, LogIn, ShieldCheck, UserPlus, XCircle } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   type AuthSession,
+  fetchOAuthProviders,
   firstSiteSlug,
   getCurrentSite,
   login,
+  type OAuthProvider,
   register,
   setCurrentSite,
 } from '../lib/api';
+
+const API_BASE = import.meta.env.VITE_API_BASE ?? '';
 
 const fieldClass =
   'mt-1.5 w-full rounded-[var(--ds-radius-md)] border border-[var(--ds-color-border)] bg-[var(--ds-color-bg)] px-3 py-2.5 text-sm text-[var(--ds-color-text)] outline-none transition placeholder:text-[var(--ds-color-text-muted)] focus:border-[var(--ds-color-brand)]';
@@ -26,9 +30,24 @@ export function AuthPage({ mode }: { mode: Mode }) {
   const [status, setStatus] = useState<Status>(null);
   const [loading, setLoading] = useState(false);
   const [actionUrl, setActionUrl] = useState('');
+  const [providers, setProviders] = useState<OAuthProvider[]>([]);
 
   const isRegister = mode === 'register';
   const next = params.get('next') || '/manage';
+
+  useEffect(() => {
+    void fetchOAuthProviders().then(setProviders);
+  }, []);
+
+  useEffect(() => {
+    const oauth = params.get('oauth');
+
+    if (oauth === 'success') {
+      setStatus({ tone: 'success', text: 'OAuth 登录成功。' });
+    } else if (oauth === 'error') {
+      setStatus({ tone: 'error', text: params.get('message') ?? 'OAuth 登录失败' });
+    }
+  }, [params]);
 
   function finish(session: AuthSession) {
     const slug = getCurrentSite() || firstSiteSlug(session);
@@ -81,7 +100,7 @@ export function AuthPage({ mode }: { mode: Mode }) {
     <PageFrame
       eyebrow={isRegister ? 'CREATE ACCOUNT' : 'WELCOME BACK'}
       title={isRegister ? '创建你的 DreamSite 账号' : '登录 DreamSite'}
-      description="登录后可以管理自己的站点、切换站点、编辑身份与 AI 配置。当前是 MVP 账号系统，后续会加入邮箱验证、找回密码和 OAuth 登录。"
+      description="登录后可以管理自己的站点、切换站点、编辑身份与 AI 配置。支持邮箱密码、GitHub / Google OAuth、邮箱验证与找回密码。"
     >
       <div className="mx-auto grid max-w-4xl gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <form onSubmit={submit} className="ds-surface rounded-[var(--ds-radius-lg)] p-5 sm:p-7">
@@ -148,6 +167,26 @@ export function AuthPage({ mode }: { mode: Mode }) {
                   忘记密码？
                 </Link>
               </p>
+            ) : null}
+
+            {providers.length > 0 ? (
+              <div className="space-y-2 border-t border-dashed border-[var(--ds-color-border)] pt-4">
+                <p className="text-center text-[10px] uppercase tracking-[0.2em] text-[var(--ds-color-text-muted)]">
+                  或使用 OAuth 登录
+                </p>
+                <div className="grid gap-2">
+                  {providers.map((provider) => (
+                    <a
+                      key={provider.provider}
+                      href={`${API_BASE}/api/v1/auth/oauth/${provider.provider}/start`}
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--ds-radius-md)] border border-[var(--ds-color-border)] px-3 py-2.5 text-xs text-[var(--ds-color-text)] transition hover:border-[var(--ds-color-brand)] hover:text-[var(--ds-color-brand)]"
+                    >
+                      <ShieldCheck className="size-4" />
+                      使用 {provider.label} 登录
+                    </a>
+                  ))}
+                </div>
+              </div>
             ) : null}
           </div>
 
@@ -249,10 +288,10 @@ export function AuthPage({ mode }: { mode: Mode }) {
           <div className="ds-surface rounded-[var(--ds-radius-lg)] border border-dashed border-[var(--ds-color-border)] p-5">
             <p className="text-[11px] font-medium text-[var(--ds-color-text)]">当前 MVP 边界</p>
             <ul className="mt-2 space-y-1.5 text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
-              <li>· 邮箱密码登录，密码使用 PBKDF2-SHA256 哈希</li>
+              <li>· 邮箱密码 / GitHub / Google 登录</li>
               <li>· HttpOnly Cookie 会话，30 天有效</li>
               <li>· 站点成员权限，当前只使用 owner</li>
-              <li>· 邮箱验证、找回密码、OAuth 登录后续接入</li>
+              <li>· 邮箱验证、找回密码与登录限流</li>
             </ul>
           </div>
         </div>

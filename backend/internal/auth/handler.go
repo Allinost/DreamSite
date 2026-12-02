@@ -9,6 +9,8 @@ import (
 
 	"dreamsite/backend/internal/httpx"
 	"dreamsite/backend/internal/platform"
+
+	"github.com/go-chi/chi/v5"
 )
 
 type Handler struct {
@@ -293,6 +295,102 @@ func (h *Handler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (h *Handler) Current(r *http.Request) (User, []Site, bool, error) {
+	return h.current(r)
+}
+
+func (h *Handler) ListOAuthProviders(w http.ResponseWriter, r *http.Request) {
+	if h.platform == nil {
+		httpx.JSON(w, http.StatusOK, map[string]any{"providers": []any{}})
+		return
+	}
+
+	providers, err := h.platform.EnabledOAuthProviders(r.Context())
+
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, "OAUTH_PROVIDERS_FAILED", "读取 OAuth 登录配置失败。")
+		return
+	}
+
+	httpx.JSON(w, http.StatusOK, map[string]any{"providers": providers})
+}
+
+func (h *Handler) StartOAuthLogin(w http.ResponseWriter, r *http.Request) {
+	if h.platform == nil {
+		http.Redirect(w, r, "/login?oauth=error&message="+url.QueryEscape("OAuth 登录未启用"), http.StatusFound)
+		return
+	}
+
+	provider := strings.ToLower(chi.URLParam(r, "provider"))
+	config, found, err := h.platform.OAuthConfig(r.Context(), provider)
+
+	if err != nil || !found {
+		http.Redirect(w, r, "/login?oauth=error&message="+url.QueryEscape("这个 OAuth 登录方式未启用"), http.StatusFound)
+		return
+	}
+
+	settings, _, err := h.platform.Public(r.Context())
+
+	if err != nil {
+		http.Redirect(w, r, "/login?oauth=error&message="+url.QueryEscape("读取平台设置失败"), http.StatusFound)
+		return
+	}
+
+	callbackURL := strings.TrimRight(settings.PublicBaseURL, "/") + "/api/v1/auth/oauth/" + provider + "/callback"
+	authorizeURL, err := h.service.StartOAuthLogin(r.Context(), provider, config, callbackURL)
+
+	if err != nil {
+		http.Redirect(w, r, "/login?oauth=error&message="+url.QueryEscape(err.Error()), http.StatusFound)
+		return
+	}
+
+	http.Redirect(w, r, authorizeURL, http.StatusFound)
+}
+
+func (h *Handler) OAuthLoginCallback(w http.ResponseWriter, r *http.Request) {
+	if h.platform == nil {
+		http.Redirect(w, r, "/login?oauth=error&message="+url.QueryEscape("OAuth 登录未启用"), http.StatusFound)
+		return
+	}
+
+	settings, _, _ := h.platform.Public(r.Context())
+	webBase := strings.TrimRight(settings.WebBaseURL, "/")
+	provider := strings.ToLower(chi.URLParam(r, "provider"))
+
+	if message := strings.TrimSpace(r.URL.Query().Get("error_description")); message != "" {
+		http.Redirect(w, r, webBase+"/login?oauth=error&message="+url.QueryEscape(message), http.StatusFound)
+		return
+	}
+
+	if message := strings.TrimSpace(r.URL.Query().Get("error")); message != "" {
+		http.Redirect(w, r, webBase+"/login?oauth=error&message="+url.QueryEscape(message), http.StatusFound)
+		return
+	}
+
+	config, found, err := h.platform.OAuthConfig(r.Context(), provider)
+
+	if err != nil || !found {
+		http.Redirect(w, r, webBase+"/login?oauth=error&message="+url.QueryEscape("这个 OAuth 登录方式未启用"), http.StatusFound)
+		return
+	}
+
+	_, _, sessionToken, err := h.service.CompleteOAuthLogin(
+		r.Context(),
+		provider,
+		config,
+		strings.TrimSpace(r.URL.Query().Get("code")),
+		strings.TrimSpace(r.URL.Query().Get("state")),
+	)
+
+	if err != nil {
+		http.Redirect(w, r, webBase+"/login?oauth=error&message="+url.QueryEscape(err.Error()), http.StatusFound)
+		return
+	}
+
+	h.setSession(w, sessionToken)
+	http.Redirect(w, r, webBase+"/sites?oauth=success", http.StatusFound)
 }
 
 func (h *Handler) sendVerification(r *http.Request, user User) (bool, string) {

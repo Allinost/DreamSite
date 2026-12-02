@@ -203,3 +203,24 @@ export async function createSite(
 export function firstSiteSlug(session: AuthSession): string {
   return session.sites[0]?.slug ?? '';
 }
+
+export interface OAuthProvider {
+  provider: string;
+  label: string;
+}
+
+export async function fetchOAuthProviders(): Promise<OAuthProvider[]> {
+  try {
+    const response = await apiFetch('/api/v1/auth/oauth/providers');
+
+    if (!response.ok) {
+      return [];
+    }
+
+    const data = (await response.json()) as { providers?: OAuthProvider[] };
+
+    return data.providers ?? [];
+  } catch {
+    return [];
+  }
+}
