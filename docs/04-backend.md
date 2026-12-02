@@ -108,10 +108,13 @@ OpenTelemetry, Prometheus, Sentry
 | `feed_reads` | site_id, user_id, item_id, read_at, starred | 已读/收藏 |
 | `module_records` | id, site_id, module_id, collection, record_id, data jsonb | 轻量模块数据 |
 | `assets` | id, site_id, slot, storage_key, mime, width, height, bytes, hash, alt, meta jsonb | 素材 |
-| `ai_bindings` | id, owner_user_id, scope, name, provider, auth_type, base_url, api_key_encrypted, key_last4, key_fingerprint, oauth_account_id, oauth_refresh_token_encrypted, status, last_verified_at | 平台/用户级 AI 凭证 |
-| `site_ai_settings` | site_id, binding_id, model, temperature, max_tokens, fallback_binding_id | 站点引用绑定与模型覆盖 |
+| `ai_bindings` | id, owner_user_id, scope, name, provider, auth_type, base_url, api_key_encrypted, key_last4, key_fingerprint, oauth_account_id, oauth_access_token_encrypted, oauth_refresh_token_encrypted, oauth_expires_at, oauth_token_type, oauth_scope, status, last_verified_at | 平台/用户级 AI 凭证 |
+| `site_ai_settings` | site_id, binding_id, model, temperature, max_tokens, fallback_binding_id, quota_mode, oauth_authorize_url, oauth_token_url, oauth_client_id, oauth_client_secret_encrypted, oauth_scopes, oauth_redirect_url | 站点引用绑定、模型覆盖与 OAuth 配置 |
 | `site_identity` | site_id, identity jsonb, updated_at | 使用者 / 角色 / 欢迎语（订单内容） |
 | `site_layout` | site_id, layout jsonb, updated_at | 首页模块顺序 / 大小 / 显隐 |
+| `quota_snapshots` | id, site_id, source, remaining, used, granted, unlimited, currency, checked_at | 余量原始采样（保留 30 天） |
+| `quota_daily` | site_id, day, source, remaining, used, granted, unlimited, currency, samples | 余量按天聚合 |
+| `site_notifications` | site_id, enabled, low_threshold, cooldown_minutes, webhook_url_encrypted, webhook_format, email_recipients, last_alert_at | 低余额通知配置与冷却状态 |
 | `usage_events` | id, site_id, binding_id, kind, provider, model, tokens_in/out, cost_micros, created_at | 用量/成本 |
 | `notifications` | id, site_id, user_id, kind, payload, scheduled_at, sent_at, status | 通知 |
 | `audit_logs` | id, site_id, actor_id, action, target, meta, ip, created_at | 审计 |
@@ -207,6 +210,11 @@ GET    /api/v1/admin/layout                   读取首页布局
 PUT    /api/v1/admin/layout                   保存首页布局
 GET    /api/v1/admin/quota                    查询当前 Key / 账户余量
 GET    /api/v1/admin/quota/history?days=7      读取余量采样曲线（1–90 天）
+GET    /api/v1/admin/notifications            读取低余额通知配置
+PUT    /api/v1/admin/notifications            保存 Webhook / 邮件 / 阈值 / 冷却
+POST   /api/v1/admin/notifications/test       发送测试通知
+POST   /api/v1/admin/oauth/start              生成 AI 供应商 OAuth 授权地址
+GET    /api/v1/oauth/callback                 OAuth 回调（state 校验）
 
 GET    /api/v1/me/ai-bindings
 POST   /api/v1/me/ai-bindings                 新建 API Key 绑定
@@ -465,13 +473,14 @@ users 1 ──< ai_bindings      # 用户可绑定多个 AI 供应商
 ai_bindings 1 ──< site_ai_settings >── 1 sites
 ```
 
-- `ai_bindings`：`owner_user_id`（平台默认为 null）、`scope`、`provider`、`auth_type`、`base_url`、`api_key_encrypted`、`key_last4`、`key_fingerprint`、`status`、`last_verified_at`；OAuth 预留 `oauth_account_id`、`oauth_refresh_token_encrypted`。
-- `site_ai_settings`：`site_id`、`binding_id`、`model`、`temperature`、`max_tokens`、`fallback_binding_id`。
+- `ai_bindings`：`owner_user_id`（平台默认为 null）、`scope`、`provider`、`auth_type`、`base_url`、`api_key_encrypted`、`key_last4`、`key_fingerprint`、`status`、`last_verified_at`；OAuth 字段 `oauth_account_id`、`oauth_access_token_encrypted`、`oauth_refresh_token_encrypted`、`oauth_expires_at`、`oauth_token_type`、`oauth_scope`。
+- `site_ai_settings`：`site_id`、`binding_id`、`model`、`temperature`、`max_tokens`、`fallback_binding_id`，以及站点级 OAuth 配置 `oauth_authorize_url`、`oauth_token_url`、`oauth_client_id`、`oauth_client_secret_encrypted`、`oauth_scopes`、`oauth_redirect_url`。
 - 解析顺序：站点设置 → 用户默认 binding → 平台默认 binding；都没有则报错，不静默降级到 mock。
 - 密钥：AES-GCM/KMS 加密；前端只显示末四位；轮换/撤销留审计；日志不打印完整 Key。
 - 一个绑定可被同一用户的多个站点复用；模型/温度可按站点覆盖。
 - 用户绑定多个供应商时，站点可分别选择 New API、其他 OpenAI-compatible 或 Ollama。
-- **绑定方式**：先支持 `auth_type=api_key`（用户填 base URL + Key，后端调 `GET /v1/models` 验证）；OAuth 账号授权作为后续 `auth_type=oauth`，走授权码回调，存 refresh token（加密），绑定接口与站点引用不变。
+- **绑定方式**：支持 `auth_type=api_key` 与 `auth_type=oauth`。OAuth 使用标准授权码流程：`/api/v1/admin/oauth/start` 生成带 state 的授权地址，回调校验 state 后交换 token，access/refresh token 加密存储；访问令牌过期时自动用 refresh token 刷新。OAuth 授权地址、令牌地址、Client ID/Secret 与回调地址均在 `/manage` 配置，适配支持标准 OAuth 2.0 的供应商。
+- **低余额通知**：每次余量查询成功后检查阈值；低于阈值且超过冷却时间时，向 Webhook（通用 JSON / 企业微信 / 钉钉）或 SMTP 邮箱发送提醒，并记录 `last_alert_at`。SMTP 通过 `DS_SMTP_*` 环境变量配置，Webhook 与收件人在 `/manage` 配置。
 
 ### 10.7 配置
 
@@ -485,6 +494,17 @@ AI_MODEL=DeepSeek V4.1Flash
 # 可选：New API 账户余额（系统访问令牌，不是 sk-... 模型 Key）
 NEW_API_SYSTEM_TOKEN=
 NEW_API_USER_ID=
+
+# OAuth 回调与前端地址（站点级 OAuth 配置在 /manage）
+DS_PUBLIC_BASE_URL=http://localhost:8080
+DS_WEB_BASE_URL=http://localhost:5173
+
+# 低余额邮件通知（Webhook 在 /manage 配置）
+DS_SMTP_HOST=
+DS_SMTP_PORT=587
+DS_SMTP_USERNAME=
+DS_SMTP_PASSWORD=
+DS_SMTP_FROM=
 
 # 平台默认 binding（不返回给前端）
 AI_PLATFORM_BINDING_NAME=platform-default

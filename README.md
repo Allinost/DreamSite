@@ -31,6 +31,7 @@ npm run check      # typecheck + lint + test + Go test + build
 | [docs/07-decisions.md](docs/07-decisions.md) | 已确认决策与 ADR 记录 |
 | [docs/08-implementation.md](docs/08-implementation.md) | 当前实现状态、已知限制与下一步 |
 | [docs/09-postgres.md](docs/09-postgres.md) | PostgreSQL 当前实际表、AI 配置写入路径、规划表 |
+| [docs/10-user-auth-design.md](docs/10-user-auth-design.md) | 用户登录、会话、多站点切换与权限设计稿 |
 
 ## 目录
 
@@ -66,6 +67,9 @@ Phase 0 骨架已可运行：
 - 演示站首页、聊天、动态、击 jio、翻页日历、主题画廊、模块目录、下单演示。
 - 通用模块：`chat`、`social-feed`、`flip-calendar`、`api-quota`；通用游戏：`whack-jio`、`games`。
 - API 余量模块：读取当前站点 New API Key 或账户余额的剩余/已用/总额，支持低余额提醒、自动刷新和 7 天余量趋势；`/manage` 可切换 Key 余量 / 账户余额模式。
+- 余量历史：原始采样保留 30 天，按天聚合长期趋势，后台定期清理。
+- 低余额通知：`/manage` 配置阈值、冷却、Webhook（通用/企业微信/钉钉）与邮件；余量查询成功后自动发送。
+- AI OAuth：支持标准 OAuth 2.0 授权码流程，access/refresh token 加密保存并自动刷新；New API 无标准 OAuth 时仍用 API Key。
 - 订单身份配置：`identity.json` 管理使用者 / 角色 / 欢迎语，template 与订单共用。
 - 首页网格布局编辑：调整模块顺序、显示大小、隐藏/恢复；登录管理令牌后可保存到订单 `site_layout`，否则保存在浏览器。
 - 订单 CLI：新建、校验、列表检查；示例订单 `DS-20261201-0001`。
@@ -73,11 +77,13 @@ Phase 0 骨架已可运行：
 - Go AI 客户端：New API / OpenAI-compatible chat、Ollama bge-m3 Embedding、ComfyUI client（暂不接线）。
 - New API 已接进 `/api/v1/chat/stream`：配置 `AI_BASE_URL`/`AI_MODEL`/`AI_API_KEY` 后走真实流式；未配置回退 mock。
 - 1Panel 部署：`backend/deployments/docker-compose.yml` 使用外部 `1panel-network`，默认连 `http://NewAPI:3000/v1`。
-- 管理入口：`/manage` 可修改供应商、地址、模型、API Key，并测试连接；还可编辑使用者、角色、欢迎语。配置分别写入 `ai_bindings` / `site_ai_settings` / `site_identity` / `site_layout`。
+- 管理入口：`/manage` 可修改供应商、地址、模型、API Key、OAuth、余量模式与低余额通知，并测试连接；还可编辑使用者、角色、欢迎语。配置分别写入 `ai_bindings` / `site_ai_settings` / `site_identity` / `site_layout` / `site_notifications`。
+- 前端代码分割：管理、主题、模块、下单页按路由懒加载，React / 图标 / Markdown 拆分为独立 chunk。
 - 视觉检查脚本：桌面 / 平板 / 移动截图与横向溢出检测。
-- 测试：Vitest（配置/模块注册表）+ Go httptest（健康检查/站点/SSE/CORS）。
+- 测试：Vitest（配置/模块注册表）+ Go httptest（健康检查/站点/SSE/CORS/余量/通知/OAuth）。
+- 用户登录与多站点切换：设计稿已完成，见 [docs/10-user-auth-design.md](docs/10-user-auth-design.md)。
 
-尚未实现：New API 用户绑定与真实对话接线、数据库、认证、RSS 抓取、订单构建/部署、素材流水线、ComfyUI/TTS 接入。详见 [docs/08-implementation.md](docs/08-implementation.md)。
+尚未实现：用户登录、多站点切换、RSS 抓取、订单构建/部署、素材流水线、ComfyUI/TTS 接入。详见 [docs/08-implementation.md](docs/08-implementation.md)。
 
 ## 订单
 

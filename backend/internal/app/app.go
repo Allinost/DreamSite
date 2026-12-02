@@ -14,6 +14,7 @@ import (
 	"dreamsite/backend/internal/httpx"
 	"dreamsite/backend/internal/identity"
 	"dreamsite/backend/internal/layout"
+	"dreamsite/backend/internal/notify"
 	"dreamsite/backend/internal/quota"
 	"dreamsite/backend/internal/secrets"
 	"dreamsite/backend/internal/settings"
@@ -23,7 +24,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 )
 
-func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *identity.Service, *layout.Service, quota.HistoryStore) {
+func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *identity.Service, *layout.Service, quota.HistoryStore, *notify.Service) {
 	cipher, err := secrets.NewCipher(cfg.SecretKey)
 
 	if err != nil {
@@ -35,7 +36,7 @@ func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *id
 
 		if err != nil {
 			logger.Error("cannot create credential cipher; management disabled", "error", err)
-			return nil, nil, nil, quota.NewMemoryHistory()
+			return nil, nil, nil, quota.NewMemoryHistory(), nil
 		}
 	}
 
@@ -43,6 +44,7 @@ func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *id
 	var identityStore identity.Store = identity.NewMemoryStore()
 	var layoutStore layout.Store = layout.NewMemoryStore()
 	var historyStore quota.HistoryStore = quota.NewMemoryHistory()
+	var notifyStore notify.Store = notify.NewMemoryStore()
 
 	if strings.TrimSpace(cfg.DatabaseURL) != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -56,6 +58,7 @@ func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *id
 			identityStore = identity.NewPostgresStore(postgres.Pool())
 			layoutStore = layout.NewPostgresStore(postgres.Pool())
 			historyStore = quota.NewPostgresHistory(postgres.Pool())
+			notifyStore = notify.NewPostgresStore(postgres.Pool())
 			logger.Info("AI settings store ready", "store", "postgres")
 		}
 	} else {
@@ -85,7 +88,13 @@ func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *id
 		}
 	}
 
-	return settingsService, identityService, layoutService, historyStore
+	return settingsService, identityService, layoutService, historyStore, notify.NewService(notifyStore, cipher, notify.SMTPConfig{
+		Host:     cfg.SMTP.Host,
+		Port:     cfg.SMTP.Port,
+		Username: cfg.SMTP.Username,
+		Password: cfg.SMTP.Password,
+		From:     cfg.SMTP.From,
+	}, logger)
 }
 
 func New(cfg config.Config, logger *slog.Logger) http.Handler {
@@ -106,7 +115,8 @@ func New(cfg config.Config, logger *slog.Logger) http.Handler {
 		})
 	})
 
-	settingsService, identityService, layoutService, historyStore := newServices(cfg, logger)
+	settingsService, identityService, layoutService, historyStore, notifyService := newServices(cfg, logger)
+	startQuotaMaintenance(historyStore, logger)
 
 	resolveProvider := func(ctx context.Context) (ai.ChatProvider, string, error) {
 		if settingsService == nil {
@@ -183,11 +193,18 @@ func New(cfg config.Config, logger *slog.Logger) http.Handler {
 				layoutService,
 				quota.NewClient(),
 				historyStore,
-				cfg.AI.NewAPISystemToken,
-				cfg.AI.NewAPIUserID,
-				cfg.SiteSlug,
+				notifyService,
+				admin.Config{
+					SiteSlug:         cfg.SiteSlug,
+					QuotaSystemToken: cfg.AI.NewAPISystemToken,
+					QuotaUserID:      cfg.AI.NewAPIUserID,
+					PublicBaseURL:    cfg.PublicBaseURL,
+					WebBaseURL:       cfg.WebBaseURL,
+				},
 				logger,
 			)
+
+			r.Get("/oauth/callback", adminHandler.OAuthCallback)
 
 			r.Route("/admin", func(r chi.Router) {
 				r.Use(admin.RequireToken(cfg.AdminToken))
@@ -200,9 +217,47 @@ func New(cfg config.Config, logger *slog.Logger) http.Handler {
 				r.Put("/layout", adminHandler.PutLayout)
 				r.Get("/quota", adminHandler.GetQuota)
 				r.Get("/quota/history", adminHandler.GetQuotaHistory)
+				r.Get("/notifications", adminHandler.GetNotifications)
+				r.Put("/notifications", adminHandler.PutNotifications)
+				r.Post("/notifications/test", adminHandler.TestNotification)
+				r.Post("/oauth/start", adminHandler.StartOAuth)
 			})
 		}
 	})
 
 	return router
+}
+
+func startQuotaMaintenance(history quota.HistoryStore, logger *slog.Logger) {
+	if history == nil {
+		return
+	}
+
+	go func() {
+		prune := func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+
+			before := time.Now().UTC().AddDate(0, 0, -quota.RetentionDays)
+			removed, err := history.Prune(ctx, before)
+
+			if err != nil {
+				logger.Warn("prune quota snapshots failed", "error", err)
+				return
+			}
+
+			if removed > 0 {
+				logger.Info("pruned quota snapshots", "count", removed, "before", before)
+			}
+		}
+
+		prune()
+
+		ticker := time.NewTicker(6 * time.Hour)
+		defer ticker.Stop()
+
+		for range ticker.C {
+			prune()
+		}
+	}()
 }

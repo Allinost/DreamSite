@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"dreamsite/backend/internal/admin"
+	"dreamsite/backend/internal/notify"
 	"dreamsite/backend/internal/quota"
 	"dreamsite/backend/internal/secrets"
 	"dreamsite/backend/internal/settings"
@@ -27,7 +28,7 @@ func newHandler(t *testing.T) http.Handler {
 	}
 
 	service := settings.NewService(settings.NewMemoryStore(), cipher)
-	handler := admin.NewHandler(service, nil, nil, nil, nil, "", "", "hikari", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := admin.NewHandler(service, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	return admin.RequireToken("test-token")(http.HandlerFunc(handler.Get))
 }
@@ -69,7 +70,7 @@ func TestAdminPutSettings(t *testing.T) {
 	}
 
 	service := settings.NewService(settings.NewMemoryStore(), cipher)
-	handler := admin.NewHandler(service, nil, nil, nil, nil, "", "", "hikari", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := admin.NewHandler(service, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	router := admin.RequireToken("test-token")(http.HandlerFunc(handler.Put))
 	request := httptest.NewRequest(
 		http.MethodPut,
@@ -128,7 +129,7 @@ func TestAdminQuotaHistory(t *testing.T) {
 		}
 	}
 
-	handler := admin.NewHandler(nil, nil, nil, nil, history, "", "", "hikari", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := admin.NewHandler(nil, nil, nil, nil, history, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/admin/quota/history?days=7", nil)
 	recorder := httptest.NewRecorder()
 
@@ -153,7 +154,7 @@ func TestAdminQuotaHistory(t *testing.T) {
 }
 
 func TestAdminQuotaHistoryClampsDays(t *testing.T) {
-	handler := admin.NewHandler(nil, nil, nil, nil, nil, "", "", "hikari", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := admin.NewHandler(nil, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/admin/quota/history?days=999", nil)
 	recorder := httptest.NewRecorder()
 
@@ -165,5 +166,58 @@ func TestAdminQuotaHistoryClampsDays(t *testing.T) {
 
 	if !strings.Contains(recorder.Body.String(), `"days":90`) {
 		t.Fatalf("days should be clamped: %s", recorder.Body.String())
+	}
+}
+
+func TestAdminNotifications(t *testing.T) {
+	cipher, err := secrets.NewCipherFromBytes(bytes.Repeat([]byte("k"), 32))
+
+	if err != nil {
+		t.Fatalf("new cipher: %v", err)
+	}
+
+	notifyService := notify.NewService(
+		notify.NewMemoryStore(),
+		cipher,
+		notify.SMTPConfig{},
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+	)
+	handler := admin.NewHandler(nil, nil, nil, nil, nil, notifyService, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	getRequest := httptest.NewRequest(http.MethodGet, "/api/v1/admin/notifications", nil)
+	getRecorder := httptest.NewRecorder()
+	handler.GetNotifications(getRecorder, getRequest)
+
+	if getRecorder.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", getRecorder.Code, getRecorder.Body.String())
+	}
+
+	if !strings.Contains(getRecorder.Body.String(), `"configured":false`) ||
+		!strings.Contains(getRecorder.Body.String(), `"lowThreshold":5`) {
+		t.Fatalf("unexpected defaults: %s", getRecorder.Body.String())
+	}
+
+	putRequest := httptest.NewRequest(
+		http.MethodPut,
+		"/api/v1/admin/notifications",
+		strings.NewReader(`{
+			"enabled":true,
+			"lowThreshold":4,
+			"cooldownMinutes":30,
+			"webhookUrl":"https://example.com/hook",
+			"webhookFormat":"generic",
+			"emailRecipients":["owner@example.com"]
+		}`),
+	)
+	putRecorder := httptest.NewRecorder()
+	handler.PutNotifications(putRecorder, putRequest)
+
+	if putRecorder.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", putRecorder.Code, putRecorder.Body.String())
+	}
+
+	if !strings.Contains(putRecorder.Body.String(), `"hasWebhook":true`) ||
+		!strings.Contains(putRecorder.Body.String(), `"configured":true`) {
+		t.Fatalf("unexpected saved settings: %s", putRecorder.Body.String())
 	}
 }

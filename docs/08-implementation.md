@@ -28,8 +28,11 @@
 | 身份管理 | `/manage` 内编辑使用者/角色/欢迎语，保存到 `site_identity`；前端运行时覆盖 | 可用 |
 | 布局管理 | 首页编辑模式可保存顺序/大小/显隐到 `site_layout`；公开读取并运行时应用 | 可用 |
 | API 余量 | `api-quota` 模块显示 New API Key 或账户余额、已用/总额、低余额提醒、7 天趋势与自动刷新 | 可用 |
-| 管理功能 | `/manage` 页面 + AI 配置 + 测试连接 + 订单身份 | 可用 |
-| PostgreSQL | `users` / `sites` / `ai_bindings` / `site_ai_settings` / `site_identity` / `site_layout` / `quota_snapshots` 自动建表 | 可用 |
+| 余量历史 | `quota_snapshots` 原始采样 + `quota_daily` 按天聚合；原始数据保留 30 天，后台每 6 小时清理 | 可用 |
+| 低余额通知 | `/manage` 配置阈值、冷却、Webhook（通用/企业微信/钉钉）与邮件；查询成功后自动发送 | 可用 |
+| AI OAuth | 标准 OAuth 2.0 授权码流程、state 校验、access/refresh token 加密、自动刷新 | 可用（需供应商支持） |
+| 管理功能 | `/manage` 页面 + AI 配置 + 测试连接 + 订单身份 + 通知 + OAuth | 可用 |
+| PostgreSQL | `users` / `sites` / `ai_bindings` / `site_ai_settings` / `site_identity` / `site_layout` / `quota_snapshots` / `quota_daily` / `site_notifications` 自动建表 | 可用 |
 | 1Panel 部署 | compose 使用外部 `1panel-network`，容器名连接 `http://NewAPI:3000/v1` | 可用 |
 | 凭证加密 | AES-256-GCM、Last4、SHA-256 Fingerprint | 可用 |
 | 自动化测试 | Vitest（schema/registry）+ Go httptest（health/site/SSE/CORS/AI 客户端） | 可用 |
@@ -119,12 +122,15 @@ backend/                # Go API 骨架 + dev compose
 - 当前不引入 Python 边车；New API / Ollama / ComfyUI / TTS 等全部作为外部服务或容器。
 - 管理功能当前是**站点级平台 binding**：每个站点一份配置；用户级多 binding 与自助绑定还未实现。
 - 订单身份管理已经可用，但仍依赖 `DS_ADMIN_TOKEN` 单令牌，不是完整账号权限系统。
-- OAuth 账号授权未实现，先支持 API Key。
+- OAuth 账号授权已支持标准 OAuth 2.0 授权码流程；New API 若没有标准 OAuth 端点，仍使用 API Key。OAuth state 存在单实例内存中，多实例部署前需要改为 Redis/数据库。
 - ComfyUI 与 TTS 暂缓，不在当前阶段。
-- Go API 已有 AI 配置 + `site_identity` + `site_layout` 六张表；还没有认证、限流、角色/对话/Feed 表、OpenAPI。
+- Go API 已有 AI 配置 + `site_identity` + `site_layout` 等表；还没有认证、限流、角色/对话/Feed 表、OpenAPI。
 - `order:dev/build/package` 尚未实现；订单当前只完成「建档 + 校验」。
 - 首页布局支持保存到 `site_layout`，但仍需管理令牌；没有令牌时只保存在浏览器 localStorage。
 - API 余量模块需要管理令牌才能读取；默认读模型 Key 的 `/api/usage/token/`，账户总余额可在 `/manage` 切换到账户模式并填写系统访问令牌 + 用户 ID（环境变量 `NEW_API_SYSTEM_TOKEN` / `NEW_API_USER_ID` 仍可作为平台兜底）。
+- 低余额通知由余量查询触发，没有独立定时巡检；站点长时间无人打开首页时不会主动检查。
+- 余量原始采样保留 30 天，30 天以上趋势使用 `quota_daily` 聚合；聚合点保留最近一个样本，不做均值。
+- 前端已按页面懒加载并拆分 React / 图标 / Markdown vendor chunk，构建不再出现 500KB 警告。
 - 素材流水线（压缩/AVIF/九宫格/blurhash）尚未实现。
 - 动态数据是前端 mock，没有 RSS/RSSHub 抓取。
 - 小游戏：猜拳 + 击 jio 可用，翻牌是占位。

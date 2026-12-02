@@ -16,5 +16,25 @@ export default defineConfig({
   },
   build: {
     sourcemap: true,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'react-vendor',
+              test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/,
+            },
+            {
+              name: 'icons',
+              test: /node_modules[\\/]lucide-react[\\/]/,
+            },
+            {
+              name: 'markdown',
+              test: /node_modules[\\/](react-markdown|remark-parse|remark-rehype|unified|micromark|mdast|hast)[\\/]/,
+            },
+          ],
+        },
+      },
+    },
   },
 });

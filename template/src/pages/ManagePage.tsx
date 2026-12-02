@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { IdentityPanel } from './IdentityPanel';
+import { NotificationPanel } from './NotificationPanel';
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? '';
 const ADMIN_TOKEN_KEY = 'dreamsite.adminToken';
@@ -27,6 +28,17 @@ interface SettingsResponse {
   hasSystemToken: boolean;
   systemTokenLast4: string;
   newApiUserId: string;
+  authType: string;
+  oauthAuthorizeUrl: string;
+  oauthTokenUrl: string;
+  oauthClientId: string;
+  hasOAuthClientSecret: boolean;
+  oauthClientSecretLast4: string;
+  oauthScopes: string;
+  oauthRedirectUrl: string;
+  oauthConnected: boolean;
+  oauthAccountId: string;
+  oauthExpiresAt?: string;
   configured: boolean;
   updatedAt: string;
 }
@@ -78,6 +90,32 @@ export function ManagePage() {
   const [newApiUserId, setNewApiUserId] = useState('');
   const [systemToken, setSystemToken] = useState('');
   const [clearSystemToken, setClearSystemToken] = useState(false);
+  const [oauthAuthorizeUrl, setOauthAuthorizeUrl] = useState('');
+  const [oauthTokenUrl, setOauthTokenUrl] = useState('');
+  const [oauthClientId, setOauthClientId] = useState('');
+  const [oauthClientSecret, setOauthClientSecret] = useState('');
+  const [clearOAuthClientSecret, setClearOAuthClientSecret] = useState(false);
+  const [oauthScopes, setOauthScopes] = useState('');
+  const [oauthRedirectUrl, setOauthRedirectUrl] = useState('');
+  const [oauthLoading, setOauthLoading] = useState(false);
+  const [oauthNotice] = useState<Status>(() => {
+    if (typeof window === 'undefined') {
+      return null;
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const oauth = params.get('oauth');
+
+    if (oauth === 'success') {
+      return { tone: 'success', text: 'OAuth 授权成功，访问令牌已加密保存。' };
+    }
+
+    if (oauth === 'error') {
+      return { tone: 'error', text: params.get('message') ?? 'OAuth 授权失败' };
+    }
+
+    return null;
+  });
   const [current, setCurrent] = useState<SettingsResponse | null>(null);
   const [status, setStatus] = useState<Status>(null);
   const [loading, setLoading] = useState<'load' | 'save' | 'test' | null>(null);
@@ -123,6 +161,11 @@ export function ManagePage() {
         setModel(data.model || '');
         setQuotaMode(data.quotaMode || 'key');
         setNewApiUserId(data.newApiUserId || '');
+        setOauthAuthorizeUrl(data.oauthAuthorizeUrl || '');
+        setOauthTokenUrl(data.oauthTokenUrl || '');
+        setOauthClientId(data.oauthClientId || '');
+        setOauthScopes(data.oauthScopes || '');
+        setOauthRedirectUrl(data.oauthRedirectUrl || '');
       }
 
       setStatus({
@@ -161,6 +204,13 @@ export function ManagePage() {
           newApiUserId,
           systemToken,
           clearSystemToken,
+          oauthAuthorizeUrl,
+          oauthTokenUrl,
+          oauthClientId,
+          oauthClientSecret,
+          clearOAuthClientSecret,
+          oauthScopes,
+          oauthRedirectUrl,
         }),
       })) as SettingsResponse;
 
@@ -169,6 +219,8 @@ export function ManagePage() {
       setClearApiKey(false);
       setSystemToken('');
       setClearSystemToken(false);
+      setOauthClientSecret('');
+      setClearOAuthClientSecret(false);
       setStatus({ tone: 'success', text: '配置已保存。下一次对话会使用新的供应商。' });
     } catch (error) {
       setStatus({ tone: 'error', text: error instanceof Error ? error.message : '保存失败' });
@@ -209,12 +261,54 @@ export function ManagePage() {
     }
   }
 
+  async function startOAuth() {
+    setOauthLoading(true);
+    setStatus(null);
+
+    try {
+      sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+      const data = (await request('/api/v1/admin/oauth/start', {
+        method: 'POST',
+      })) as { authorizeUrl?: string };
+
+      if (!data.authorizeUrl) {
+        throw new Error('后端没有返回授权地址');
+      }
+
+      window.location.assign(data.authorizeUrl);
+    } catch (error) {
+      setStatus({ tone: 'error', text: error instanceof Error ? error.message : 'OAuth 授权失败' });
+      setOauthLoading(false);
+    }
+  }
+
   return (
     <PageFrame
       eyebrow="ADMIN"
       title="管理 AI 供应商"
       description="调整当前站点的 AI 供应商地址、模型与密钥。保存后，Go 后端会在下一次对话时使用新配置；密钥加密存储，不会回显明文。"
     >
+      {oauthNotice ? (
+        <div
+          className={cn(
+            'mb-5 flex items-start gap-2 rounded-[var(--ds-radius-md)] border px-3 py-2.5 text-[11px] leading-5',
+            oauthNotice.tone === 'success' &&
+              'border-[var(--ds-color-success)]/30 text-[var(--ds-color-success)]',
+            oauthNotice.tone === 'error' &&
+              'border-[var(--ds-color-danger)]/30 text-[var(--ds-color-danger)]',
+            oauthNotice.tone === 'info' &&
+              'border-[var(--ds-color-border)] text-[var(--ds-color-text-muted)]',
+          )}
+        >
+          {oauthNotice.tone === 'success' ? (
+            <CheckCircle2 className="mt-0.5 size-3.5 shrink-0" />
+          ) : (
+            <XCircle className="mt-0.5 size-3.5 shrink-0" />
+          )}
+          {oauthNotice.text}
+        </div>
+      ) : null}
+
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(300px,0.8fr)]">
         <form onSubmit={save} className="ds-surface rounded-[var(--ds-radius-lg)] p-5 sm:p-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -366,6 +460,125 @@ export function ManagePage() {
                   />
                   清除已保存的系统访问令牌
                 </label>
+              ) : null}
+            </div>
+
+            <div className="rounded-[var(--ds-radius-md)] border border-dashed border-[var(--ds-color-border)] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] font-medium text-[var(--ds-color-text)]">
+                  OAuth 账号授权
+                </p>
+                <Badge variant={current?.oauthConnected ? 'success' : 'outline'}>
+                  {current?.oauthConnected ? '已连接' : '未连接'}
+                </Badge>
+              </div>
+              <p className="mt-1 text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
+                可选。适用于提供标准 OAuth 2.0
+                授权码流程的供应商；访问令牌和刷新令牌都会加密保存，过期后自动刷新。
+              </p>
+
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                  授权地址
+                  <input
+                    className={fieldClass}
+                    value={oauthAuthorizeUrl}
+                    onChange={(event) => setOauthAuthorizeUrl(event.target.value)}
+                    placeholder="https://provider.example/oauth/authorize"
+                  />
+                </label>
+                <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                  令牌地址
+                  <input
+                    className={fieldClass}
+                    value={oauthTokenUrl}
+                    onChange={(event) => setOauthTokenUrl(event.target.value)}
+                    placeholder="https://provider.example/oauth/token"
+                  />
+                </label>
+                <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                  Client ID
+                  <input
+                    className={fieldClass}
+                    value={oauthClientId}
+                    onChange={(event) => setOauthClientId(event.target.value)}
+                    placeholder="OAuth Client ID"
+                  />
+                </label>
+                <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                  Client Secret
+                  <input
+                    className={fieldClass}
+                    type="password"
+                    value={oauthClientSecret}
+                    onChange={(event) => setOauthClientSecret(event.target.value)}
+                    placeholder={
+                      current?.hasOAuthClientSecret
+                        ? `已保存（末四位 ${current.oauthClientSecretLast4}），留空保持不变`
+                        : 'OAuth Client Secret'
+                    }
+                    autoComplete="new-password"
+                  />
+                </label>
+                <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                  Scopes
+                  <input
+                    className={fieldClass}
+                    value={oauthScopes}
+                    onChange={(event) => setOauthScopes(event.target.value)}
+                    placeholder="例如 openid profile"
+                  />
+                </label>
+                <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                  回调地址
+                  <input
+                    className={fieldClass}
+                    value={oauthRedirectUrl}
+                    onChange={(event) => setOauthRedirectUrl(event.target.value)}
+                    placeholder="http://localhost:8080/api/v1/oauth/callback"
+                  />
+                </label>
+              </div>
+
+              {current?.hasOAuthClientSecret ? (
+                <label className="mt-2 inline-flex items-center gap-2 text-[11px] text-[var(--ds-color-text-muted)]">
+                  <input
+                    type="checkbox"
+                    checked={clearOAuthClientSecret}
+                    onChange={(event) => setClearOAuthClientSecret(event.target.checked)}
+                    className="size-3.5 accent-[var(--ds-color-brand)]"
+                  />
+                  清除已保存的 Client Secret
+                </label>
+              ) : null}
+
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={startOAuth}
+                  disabled={oauthLoading || loading !== null}
+                >
+                  {oauthLoading ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="size-4" />
+                  )}
+                  开始 OAuth 授权
+                </Button>
+                <span className="text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
+                  先保存上面的授权配置，再点击授权。
+                </span>
+              </div>
+
+              {current?.oauthExpiresAt ? (
+                <p className="mt-2 text-[10px] text-[var(--ds-color-text-muted)]">
+                  访问令牌到期：
+                  {new Intl.DateTimeFormat('zh-CN', {
+                    dateStyle: 'short',
+                    timeStyle: 'short',
+                  }).format(new Date(current.oauthExpiresAt))}
+                </p>
               ) : null}
             </div>
           </div>
@@ -523,6 +736,7 @@ export function ManagePage() {
         </div>
       </div>
 
+      <NotificationPanel token={token} />
       <IdentityPanel token={token} />
     </PageFrame>
   );

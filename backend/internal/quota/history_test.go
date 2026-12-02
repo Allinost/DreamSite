@@ -88,3 +88,49 @@ func TestMemoryHistoryFillsCheckedAt(t *testing.T) {
 		t.Fatal("checked at should be filled")
 	}
 }
+
+func TestMemoryHistoryDailyAggregationAndPrune(t *testing.T) {
+	history := quota.NewMemoryHistory()
+	ctx := context.Background()
+	base := time.Date(2026, 12, 1, 22, 0, 0, 0, time.UTC)
+
+	for index := 0; index < 4; index++ {
+		if err := history.Append(ctx, "hikari", quota.Snapshot{
+			Source:    "key",
+			Remaining: float64(20 - index),
+			CheckedAt: base.Add(time.Duration(index) * 3 * time.Hour),
+		}); err != nil {
+			t.Fatalf("append: %v", err)
+		}
+	}
+
+	daily, err := history.ListDaily(ctx, "hikari", base.AddDate(0, 0, -7), 0)
+
+	if err != nil {
+		t.Fatalf("daily: %v", err)
+	}
+
+	if len(daily) != 2 {
+		t.Fatalf("expected 2 daily points, got %d", len(daily))
+	}
+
+	if daily[0].Remaining != 20 || daily[1].Remaining != 17 {
+		t.Fatalf("daily should keep the last sample per day: %+v", daily)
+	}
+
+	removed, err := history.Prune(ctx, base.AddDate(0, 0, 1))
+
+	if err != nil {
+		t.Fatalf("prune: %v", err)
+	}
+
+	if removed != 4 {
+		t.Fatalf("expected 4 removed, got %d", removed)
+	}
+
+	points, err := history.List(ctx, "hikari", time.Time{}, 0)
+
+	if err != nil || len(points) != 0 {
+		t.Fatalf("raw points should be pruned: %+v %v", points, err)
+	}
+}

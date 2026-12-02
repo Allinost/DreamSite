@@ -44,13 +44,17 @@ sites ──1── site_ai_settings ──N── ai_bindings
 | scope | text | `platform` / `user` |
 | name | text | 显示名 |
 | provider | text | `new-api`（默认）/ `openai-compatible` / `ollama` |
-| auth_type | text | `api_key`（先行）/ `oauth`（预留） |
+| auth_type | text | `api_key` / `oauth` |
 | base_url | text | 例如 `http://NewAPI:3000/v1` |
 | api_key_encrypted | text | AES-256-GCM 密文 |
 | key_last4 | text | 末四位，仅用于展示 |
 | key_fingerprint | text | SHA-256，用于去重/审计 |
-| oauth_account_id | text | OAuth 预留 |
-| oauth_refresh_token_encrypted | text | OAuth 预留 |
+| oauth_account_id | text | OAuth 账号标识（预留） |
+| oauth_access_token_encrypted | text | OAuth access token 密文 |
+| oauth_refresh_token_encrypted | text | OAuth refresh token 密文 |
+| oauth_expires_at | timestamptz | access token 过期时间 |
+| oauth_token_type | text | 默认 `Bearer` |
+| oauth_scope | text | 授权 scope |
 | status | text | `active` / `invalid` / `revoked` |
 | last_verified_at | timestamptz | 最近验证时间 |
 | created_at / updated_at | timestamptz | 时间戳 |
@@ -69,6 +73,13 @@ sites ──1── site_ai_settings ──N── ai_bindings
 | system_token_encrypted | text | New API 系统访问令牌密文（账户模式） |
 | system_token_last4 | text | 系统令牌末四位 |
 | new_api_user_id | text | New API 用户 ID（账户模式） |
+| oauth_authorize_url | text | OAuth 授权地址 |
+| oauth_token_url | text | OAuth 令牌地址 |
+| oauth_client_id | text | OAuth Client ID |
+| oauth_client_secret_encrypted | text | OAuth Client Secret 密文 |
+| oauth_client_secret_last4 | text | Client Secret 末四位 |
+| oauth_scopes | text | OAuth scopes，空格分隔 |
+| oauth_redirect_url | text | OAuth 回调地址 |
 | updated_at | timestamptz | 更新时间 |
 
 ### site_identity
@@ -106,6 +117,38 @@ sites ──1── site_ai_settings ──N── ai_bindings
 | checked_at | timestamptz | 采样时间 |
 
 每次 `/api/v1/admin/quota` 成功查询后追加一条；`/api/v1/admin/quota/history` 按站点读取最近 1–90 天、最多 500 个点，供余量趋势图使用。索引为 `(site_id, checked_at DESC)`。
+
+原始采样保留 30 天，后台每 6 小时清理一次；30 天以上的趋势改用按天聚合。
+
+### quota_daily
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| site_id | uuid fk sites | 站点 |
+| day | date | UTC 日期 |
+| source | text | 当天最后一个样本的 `key` / `account` |
+| remaining / used / granted | double precision | 当天最后一个样本的额度 |
+| unlimited | boolean | 是否无限额度 |
+| currency | text | 默认 `USD` |
+| samples | int | 当天采样次数 |
+| updated_at | timestamptz | 更新时间 |
+
+主键 `(site_id, day)`。每次追加原始采样时 upsert 当天聚合；`/history?days>30` 从该表读取。
+
+### site_notifications
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| site_id | uuid pk fk sites | 一个站点一条通知配置 |
+| enabled | boolean | 是否启用低余额通知 |
+| low_threshold | double precision | 低余额阈值 |
+| cooldown_minutes | int | 两次提醒的最小间隔 |
+| webhook_url_encrypted | text | Webhook 地址密文 |
+| webhook_last4 | text | Webhook 末四位 |
+| webhook_format | text | `generic` / `wecom` / `dingtalk` |
+| email_recipients | text | 逗号分隔的收件人 |
+| last_alert_at | timestamptz | 上次成功提醒时间，用于冷却 |
+| updated_at | timestamptz | 更新时间 |
 
 ## 2. 解析顺序
 

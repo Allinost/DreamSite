@@ -26,11 +26,20 @@ CREATE TABLE IF NOT EXISTS ai_bindings (
     key_fingerprint text NOT NULL DEFAULT '',
     oauth_account_id text,
     oauth_refresh_token_encrypted text,
+    oauth_access_token_encrypted text NOT NULL DEFAULT '',
+    oauth_expires_at timestamptz,
+    oauth_token_type text NOT NULL DEFAULT 'Bearer',
+    oauth_scope text NOT NULL DEFAULT '',
     status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'invalid', 'revoked')),
     last_verified_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE ai_bindings ADD COLUMN IF NOT EXISTS oauth_access_token_encrypted text NOT NULL DEFAULT '';
+ALTER TABLE ai_bindings ADD COLUMN IF NOT EXISTS oauth_expires_at timestamptz;
+ALTER TABLE ai_bindings ADD COLUMN IF NOT EXISTS oauth_token_type text NOT NULL DEFAULT 'Bearer';
+ALTER TABLE ai_bindings ADD COLUMN IF NOT EXISTS oauth_scope text NOT NULL DEFAULT '';
 
 CREATE INDEX IF NOT EXISTS ai_bindings_owner_idx ON ai_bindings (owner_user_id);
 CREATE INDEX IF NOT EXISTS ai_bindings_fingerprint_idx ON ai_bindings (key_fingerprint);
@@ -46,6 +55,13 @@ CREATE TABLE IF NOT EXISTS site_ai_settings (
     system_token_encrypted text NOT NULL DEFAULT '',
     system_token_last4 text NOT NULL DEFAULT '',
     new_api_user_id text NOT NULL DEFAULT '',
+    oauth_authorize_url text NOT NULL DEFAULT '',
+    oauth_token_url text NOT NULL DEFAULT '',
+    oauth_client_id text NOT NULL DEFAULT '',
+    oauth_client_secret_encrypted text NOT NULL DEFAULT '',
+    oauth_client_secret_last4 text NOT NULL DEFAULT '',
+    oauth_scopes text NOT NULL DEFAULT '',
+    oauth_redirect_url text NOT NULL DEFAULT '',
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -53,6 +69,13 @@ ALTER TABLE site_ai_settings ADD COLUMN IF NOT EXISTS quota_mode text NOT NULL D
 ALTER TABLE site_ai_settings ADD COLUMN IF NOT EXISTS system_token_encrypted text NOT NULL DEFAULT '';
 ALTER TABLE site_ai_settings ADD COLUMN IF NOT EXISTS system_token_last4 text NOT NULL DEFAULT '';
 ALTER TABLE site_ai_settings ADD COLUMN IF NOT EXISTS new_api_user_id text NOT NULL DEFAULT '';
+ALTER TABLE site_ai_settings ADD COLUMN IF NOT EXISTS oauth_authorize_url text NOT NULL DEFAULT '';
+ALTER TABLE site_ai_settings ADD COLUMN IF NOT EXISTS oauth_token_url text NOT NULL DEFAULT '';
+ALTER TABLE site_ai_settings ADD COLUMN IF NOT EXISTS oauth_client_id text NOT NULL DEFAULT '';
+ALTER TABLE site_ai_settings ADD COLUMN IF NOT EXISTS oauth_client_secret_encrypted text NOT NULL DEFAULT '';
+ALTER TABLE site_ai_settings ADD COLUMN IF NOT EXISTS oauth_client_secret_last4 text NOT NULL DEFAULT '';
+ALTER TABLE site_ai_settings ADD COLUMN IF NOT EXISTS oauth_scopes text NOT NULL DEFAULT '';
+ALTER TABLE site_ai_settings ADD COLUMN IF NOT EXISTS oauth_redirect_url text NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS site_identity (
     site_id uuid PRIMARY KEY REFERENCES sites (id) ON DELETE CASCADE,
@@ -80,3 +103,33 @@ CREATE TABLE IF NOT EXISTS quota_snapshots (
 
 CREATE INDEX IF NOT EXISTS quota_snapshots_site_time_idx
     ON quota_snapshots (site_id, checked_at DESC);
+
+CREATE TABLE IF NOT EXISTS quota_daily (
+    site_id uuid NOT NULL REFERENCES sites (id) ON DELETE CASCADE,
+    day date NOT NULL,
+    source text NOT NULL,
+    remaining double precision NOT NULL,
+    used double precision NOT NULL,
+    granted double precision NOT NULL,
+    unlimited boolean NOT NULL DEFAULT false,
+    currency text NOT NULL DEFAULT 'USD',
+    samples integer NOT NULL DEFAULT 1,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (site_id, day)
+);
+
+CREATE INDEX IF NOT EXISTS quota_daily_site_day_idx
+    ON quota_daily (site_id, day DESC);
+
+CREATE TABLE IF NOT EXISTS site_notifications (
+    site_id uuid PRIMARY KEY REFERENCES sites (id) ON DELETE CASCADE,
+    enabled boolean NOT NULL DEFAULT false,
+    low_threshold double precision NOT NULL DEFAULT 5,
+    cooldown_minutes integer NOT NULL DEFAULT 60,
+    webhook_url_encrypted text NOT NULL DEFAULT '',
+    webhook_last4 text NOT NULL DEFAULT '',
+    webhook_format text NOT NULL DEFAULT 'generic',
+    email_recipients text NOT NULL DEFAULT '',
+    last_alert_at timestamptz,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);

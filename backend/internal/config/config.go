@@ -20,6 +20,14 @@ type AIConfig struct {
 	NewAPIUserID        string
 }
 
+type SMTPConfig struct {
+	Host     string
+	Port     string
+	Username string
+	Password string
+	From     string
+}
+
 type Config struct {
 	Addr           string
 	Env            string
@@ -28,7 +36,10 @@ type Config struct {
 	SecretKey      string
 	AdminToken     string
 	DatabaseURL    string
+	PublicBaseURL  string
+	WebBaseURL     string
 	AI             AIConfig
+	SMTP           SMTPConfig
 }
 
 func Load() Config {
@@ -47,6 +58,8 @@ func Load() Config {
 		SecretKey:      env("DS_SECRET_KEY", ""),
 		AdminToken:     adminToken,
 		DatabaseURL:    env("DATABASE_URL", ""),
+		PublicBaseURL:  strings.TrimRight(env("DS_PUBLIC_BASE_URL", "http://localhost:8080"), "/"),
+		WebBaseURL:     strings.TrimRight(env("DS_WEB_BASE_URL", "http://localhost:5173"), "/"),
 		AI: AIConfig{
 			Provider:            env("AI_PROVIDER", "new-api"),
 			BaseURL:             env("AI_BASE_URL", ""),
@@ -58,6 +71,13 @@ func Load() Config {
 			EmbeddingDim:        envInt("EMBEDDING_DIM", 1024),
 			NewAPISystemToken:   env("NEW_API_SYSTEM_TOKEN", ""),
 			NewAPIUserID:        env("NEW_API_USER_ID", ""),
+		},
+		SMTP: SMTPConfig{
+			Host:     env("DS_SMTP_HOST", ""),
+			Port:     env("DS_SMTP_PORT", "587"),
+			Username: env("DS_SMTP_USERNAME", ""),
+			Password: env("DS_SMTP_PASSWORD", ""),
+			From:     env("DS_SMTP_FROM", ""),
 		},
 	}
 }

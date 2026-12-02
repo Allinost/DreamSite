@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -12,9 +13,18 @@ import (
 	"dreamsite/backend/internal/httpx"
 	"dreamsite/backend/internal/identity"
 	"dreamsite/backend/internal/layout"
+	"dreamsite/backend/internal/notify"
 	"dreamsite/backend/internal/quota"
 	"dreamsite/backend/internal/settings"
 )
+
+type Config struct {
+	SiteSlug         string
+	QuotaSystemToken string
+	QuotaUserID      string
+	PublicBaseURL    string
+	WebBaseURL       string
+}
 
 type Handler struct {
 	service          *settings.Service
@@ -22,9 +32,12 @@ type Handler struct {
 	layoutService    *layout.Service
 	quotaClient      *quota.Client
 	quotaHistory     quota.HistoryStore
+	notifyService    *notify.Service
 	quotaSystemToken string
 	quotaUserID      string
 	siteSlug         string
+	publicBaseURL    string
+	webBaseURL       string
 	logger           *slog.Logger
 }
 
@@ -34,9 +47,8 @@ func NewHandler(
 	layoutService *layout.Service,
 	quotaClient *quota.Client,
 	quotaHistory quota.HistoryStore,
-	quotaSystemToken string,
-	quotaUserID string,
-	siteSlug string,
+	notifyService *notify.Service,
+	cfg Config,
 	logger *slog.Logger,
 ) *Handler {
 	return &Handler{
@@ -45,9 +57,12 @@ func NewHandler(
 		layoutService:    layoutService,
 		quotaClient:      quotaClient,
 		quotaHistory:     quotaHistory,
-		quotaSystemToken: quotaSystemToken,
-		quotaUserID:      quotaUserID,
-		siteSlug:         siteSlug,
+		notifyService:    notifyService,
+		quotaSystemToken: cfg.QuotaSystemToken,
+		quotaUserID:      cfg.QuotaUserID,
+		siteSlug:         cfg.SiteSlug,
+		publicBaseURL:    cfg.PublicBaseURL,
+		webBaseURL:       cfg.WebBaseURL,
 		logger:           logger,
 	}
 }
@@ -274,6 +289,16 @@ func (h *Handler) GetQuota(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if h.notifyService != nil {
+		result, err := h.notifyService.Evaluate(r.Context(), h.siteSlug, snapshot)
+
+		if err != nil {
+			h.logger.Warn("evaluate quota notification", "site", h.siteSlug, "error", err)
+		} else if len(result.Sent) > 0 {
+			h.logger.Info("quota notification sent", "site", h.siteSlug, "channels", result.Sent)
+		}
+	}
+
 	httpx.JSON(w, http.StatusOK, snapshot)
 }
 
@@ -308,7 +333,17 @@ func (h *Handler) GetQuotaHistory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	since := time.Now().UTC().AddDate(0, 0, -days)
-	points, err := h.quotaHistory.List(r.Context(), h.siteSlug, since, 500)
+
+	var (
+		points []quota.Snapshot
+		err    error
+	)
+
+	if days > quota.RetentionDays {
+		points, err = h.quotaHistory.ListDaily(r.Context(), h.siteSlug, since, 500)
+	} else {
+		points, err = h.quotaHistory.List(r.Context(), h.siteSlug, since, 500)
+	}
 
 	if err != nil {
 		h.logger.Error("load quota history", "site", h.siteSlug, "error", err)
@@ -323,6 +358,144 @@ func (h *Handler) GetQuotaHistory(w http.ResponseWriter, r *http.Request) {
 	response.Points = points
 
 	httpx.JSON(w, http.StatusOK, response)
+}
+
+type notificationsResponse struct {
+	notify.Public
+	Configured bool `json:"configured"`
+}
+
+func (h *Handler) GetNotifications(w http.ResponseWriter, r *http.Request) {
+	if h.notifyService == nil {
+		httpx.Error(w, http.StatusServiceUnavailable, "NOTIFICATIONS_DISABLED", "通知服务未启用。")
+		return
+	}
+
+	public, found, err := h.notifyService.Public(r.Context(), h.siteSlug)
+
+	if err != nil {
+		h.logger.Error("load notification settings", "error", err)
+		httpx.Error(w, http.StatusInternalServerError, "NOTIFICATIONS_LOAD_FAILED", "读取通知配置失败。")
+		return
+	}
+
+	if !found {
+		public = notify.Public{
+			SiteSlug:        h.siteSlug,
+			LowThreshold:    5,
+			CooldownMinutes: 60,
+			WebhookFormat:   "generic",
+			EmailRecipients: []string{},
+		}
+	}
+
+	httpx.JSON(w, http.StatusOK, notificationsResponse{Public: public, Configured: found})
+}
+
+func (h *Handler) PutNotifications(w http.ResponseWriter, r *http.Request) {
+	if h.notifyService == nil {
+		httpx.Error(w, http.StatusServiceUnavailable, "NOTIFICATIONS_DISABLED", "通知服务未启用。")
+		return
+	}
+
+	var input notify.SaveInput
+
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&input); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "INVALID_BODY", "请求体不是合法的 JSON。")
+		return
+	}
+
+	public, err := h.notifyService.Save(r.Context(), h.siteSlug, input)
+
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "NOTIFICATIONS_INVALID", err.Error())
+		return
+	}
+
+	h.logger.Info("notification settings updated",
+		"site", h.siteSlug,
+		"enabled", public.Enabled,
+		"has_webhook", public.HasWebhook,
+		"recipients", len(public.EmailRecipients),
+	)
+
+	httpx.JSON(w, http.StatusOK, notificationsResponse{Public: public, Configured: true})
+}
+
+type notificationTestResponse struct {
+	OK     bool          `json:"ok"`
+	Result notify.Result `json:"result"`
+	Error  string        `json:"error,omitempty"`
+}
+
+func (h *Handler) TestNotification(w http.ResponseWriter, r *http.Request) {
+	if h.notifyService == nil {
+		httpx.Error(w, http.StatusServiceUnavailable, "NOTIFICATIONS_DISABLED", "通知服务未启用。")
+		return
+	}
+
+	result, err := h.notifyService.Test(r.Context(), h.siteSlug)
+
+	if err != nil {
+		httpx.JSON(w, http.StatusOK, notificationTestResponse{OK: false, Result: result, Error: err.Error()})
+		return
+	}
+
+	httpx.JSON(w, http.StatusOK, notificationTestResponse{OK: true, Result: result})
+}
+
+func (h *Handler) StartOAuth(w http.ResponseWriter, r *http.Request) {
+	if h.service == nil {
+		httpx.Error(w, http.StatusServiceUnavailable, "OAUTH_DISABLED", "OAuth 授权未启用。")
+		return
+	}
+
+	redirectURL := h.publicBaseURL + "/api/v1/oauth/callback"
+	authorizeURL, err := h.service.StartOAuth(r.Context(), h.siteSlug, redirectURL)
+
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "OAUTH_START_FAILED", err.Error())
+		return
+	}
+
+	httpx.JSON(w, http.StatusOK, map[string]string{"authorizeUrl": authorizeURL})
+}
+
+func (h *Handler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
+	target := h.webBaseURL + "/manage"
+
+	if h.service == nil {
+		http.Redirect(w, r, target+"?oauth=error&message="+url.QueryEscape("OAuth 授权未启用"), http.StatusFound)
+		return
+	}
+
+	query := r.URL.Query()
+
+	if message := strings.TrimSpace(query.Get("error_description")); message != "" {
+		http.Redirect(w, r, target+"?oauth=error&message="+url.QueryEscape(message), http.StatusFound)
+		return
+	}
+
+	if message := strings.TrimSpace(query.Get("error")); message != "" {
+		http.Redirect(w, r, target+"?oauth=error&message="+url.QueryEscape(message), http.StatusFound)
+		return
+	}
+
+	err := h.service.CompleteOAuth(
+		r.Context(),
+		h.siteSlug,
+		strings.TrimSpace(query.Get("code")),
+		strings.TrimSpace(query.Get("state")),
+	)
+
+	if err != nil {
+		h.logger.Warn("OAuth callback failed", "site", h.siteSlug, "error", err)
+		http.Redirect(w, r, target+"?oauth=error&message="+url.QueryEscape(err.Error()), http.StatusFound)
+		return
+	}
+
+	h.logger.Info("OAuth binding connected", "site", h.siteSlug)
+	http.Redirect(w, r, target+"?oauth=success", http.StatusFound)
 }
 
 func (h *Handler) Test(w http.ResponseWriter, r *http.Request) {
