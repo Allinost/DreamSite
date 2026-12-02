@@ -182,7 +182,7 @@ func New(cfg config.Config, logger *slog.Logger) http.Handler {
 				return
 			}
 
-			value, found, err := identityService.Get(request.Context(), cfg.SiteSlug)
+			value, found, err := identityService.Get(request.Context(), site.SlugFromRequest(cfg, request))
 
 			if err != nil {
 				logger.Error("load public site identity", "error", err)
@@ -201,7 +201,7 @@ func New(cfg config.Config, logger *slog.Logger) http.Handler {
 				return
 			}
 
-			value, found, err := layoutService.Get(request.Context(), cfg.SiteSlug)
+			value, found, err := layoutService.Get(request.Context(), site.SlugFromRequest(cfg, request))
 
 			if err != nil {
 				logger.Error("load public site layout", "error", err)
@@ -219,7 +219,9 @@ func New(cfg config.Config, logger *slog.Logger) http.Handler {
 		if authService != nil {
 			authHandler := auth.NewHandler(authService, platformService, !cfg.IsDevelopment(), cfg.IsDevelopment())
 			authMiddleware := auth.NewMiddleware(authService, cfg.AdminToken, cfg.SiteSlug)
-			authLimiter := ratelimit.New(20, time.Minute)
+			authLimiter := ratelimit.NewWithProvider(func(ctx context.Context) (int, time.Duration) {
+				return platformService.AuthRateLimit(ctx)
+			}, 20, time.Minute)
 
 			r.With(authLimiter.Middleware).Post("/auth/register", authHandler.Register)
 			r.With(authLimiter.Middleware).Post("/auth/login", authHandler.Login)
@@ -232,6 +234,8 @@ func New(cfg config.Config, logger *slog.Logger) http.Handler {
 			r.Get("/auth/oauth/providers", authHandler.ListOAuthProviders)
 			r.Get("/auth/oauth/{provider}/start", authHandler.StartOAuthLogin)
 			r.Get("/auth/oauth/{provider}/callback", authHandler.OAuthLoginCallback)
+			r.Get("/auth/invitations/{token}", authHandler.Invitation)
+			r.Post("/auth/invitations/{token}/accept", authHandler.AcceptInvitation)
 			r.Get("/me/sites", authHandler.ListSites)
 			r.Post("/me/sites", authHandler.CreateSite)
 
@@ -244,6 +248,7 @@ func New(cfg config.Config, logger *slog.Logger) http.Handler {
 					historyStore,
 					notifyService,
 					platformService,
+					authService,
 					admin.Config{
 						SiteSlug:         cfg.SiteSlug,
 						QuotaSystemToken: cfg.AI.NewAPISystemToken,
@@ -274,6 +279,10 @@ func New(cfg config.Config, logger *slog.Logger) http.Handler {
 					r.Get("/system", adminHandler.GetSystem)
 					r.Put("/system", adminHandler.PutSystem)
 					r.Post("/system/test-email", adminHandler.TestSystemEmail)
+					r.Get("/members", adminHandler.GetMembers)
+					r.Post("/members/invite", adminHandler.InviteMember)
+					r.Patch("/members/{userID}", adminHandler.UpdateMember)
+					r.Delete("/members/{userID}", adminHandler.RemoveMember)
 				})
 			}
 		}

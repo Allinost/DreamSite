@@ -26,7 +26,7 @@ func (s *PostgresStore) Load(ctx context.Context) (Stored, bool, error) {
 		        public_base_url, web_base_url, email_verification_enabled,
 		        github_enabled, github_client_id, github_client_secret_encrypted,
 		        google_enabled, google_client_id, google_client_secret_encrypted,
-		        updated_at
+		        auth_rate_limit, auth_rate_window_seconds, updated_at
 		 FROM platform_settings WHERE id = 1`,
 	).Scan(
 		&value.SMTPHost,
@@ -43,6 +43,8 @@ func (s *PostgresStore) Load(ctx context.Context) (Stored, bool, error) {
 		&value.GoogleEnabled,
 		&value.GoogleClientID,
 		&value.GoogleClientSecretEncrypted,
+		&value.AuthRateLimit,
+		&value.AuthRateWindowSeconds,
 		&value.UpdatedAt,
 	)
 
@@ -64,8 +66,9 @@ func (s *PostgresStore) Save(ctx context.Context, value Stored) error {
 		   (id, smtp_host, smtp_port, smtp_username, smtp_password_encrypted, smtp_from,
 		    public_base_url, web_base_url, email_verification_enabled,
 		    github_enabled, github_client_id, github_client_secret_encrypted,
-		    google_enabled, google_client_id, google_client_secret_encrypted, updated_at)
-		 VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now())
+		    google_enabled, google_client_id, google_client_secret_encrypted,
+		    auth_rate_limit, auth_rate_window_seconds, updated_at)
+		 VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, now())
 		 ON CONFLICT (id) DO UPDATE
 		 SET smtp_host = EXCLUDED.smtp_host,
 		     smtp_port = EXCLUDED.smtp_port,
@@ -81,6 +84,8 @@ func (s *PostgresStore) Save(ctx context.Context, value Stored) error {
 		     google_enabled = EXCLUDED.google_enabled,
 		     google_client_id = EXCLUDED.google_client_id,
 		     google_client_secret_encrypted = EXCLUDED.google_client_secret_encrypted,
+		     auth_rate_limit = EXCLUDED.auth_rate_limit,
+		     auth_rate_window_seconds = EXCLUDED.auth_rate_window_seconds,
 		     updated_at = now()`,
 		value.SMTPHost,
 		value.SMTPPort,
@@ -96,6 +101,8 @@ func (s *PostgresStore) Save(ctx context.Context, value Stored) error {
 		value.GoogleEnabled,
 		value.GoogleClientID,
 		value.GoogleClientSecretEncrypted,
+		value.AuthRateLimit,
+		value.AuthRateWindowSeconds,
 	)
 
 	if err != nil {

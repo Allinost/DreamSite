@@ -20,6 +20,8 @@ type Stored struct {
 	GoogleEnabled               bool
 	GoogleClientID              string
 	GoogleClientSecretEncrypted string
+	AuthRateLimit               int
+	AuthRateWindowSeconds       int
 	UpdatedAt                   time.Time
 }
 
@@ -38,6 +40,8 @@ type Public struct {
 	GoogleEnabled            bool      `json:"googleEnabled"`
 	GoogleClientID           string    `json:"googleClientId"`
 	HasGoogleSecret          bool      `json:"hasGoogleSecret"`
+	AuthRateLimit            int       `json:"authRateLimit"`
+	AuthRateWindowSeconds    int       `json:"authRateWindowSeconds"`
 	UpdatedAt                time.Time `json:"updatedAt"`
 }
 
@@ -59,6 +63,8 @@ type SaveInput struct {
 	GoogleClientID           string `json:"googleClientId"`
 	GoogleClientSecret       string `json:"googleClientSecret"`
 	ClearGoogleSecret        bool   `json:"clearGoogleSecret"`
+	AuthRateLimit            int    `json:"authRateLimit"`
+	AuthRateWindowSeconds    int    `json:"authRateWindowSeconds"`
 }
 
 type SMTPConfig struct {

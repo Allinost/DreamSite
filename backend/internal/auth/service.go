@@ -187,6 +187,130 @@ func (s *Service) SiteRole(ctx context.Context, userID string, slug string) (str
 	return s.store.SiteRole(ctx, userID, slug)
 }
 
+func (s *Service) ListMembers(ctx context.Context, siteSlug string) ([]Member, error) {
+	return s.store.ListMembers(ctx, siteSlug)
+}
+
+func (s *Service) ListInvitations(ctx context.Context, siteSlug string) ([]Invitation, error) {
+	return s.store.ListInvitations(ctx, siteSlug)
+}
+
+func (s *Service) InviteMember(
+	ctx context.Context,
+	siteSlug string,
+	email string,
+	role string,
+	invitedBy string,
+) (bool, string, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+
+	if !strings.Contains(email, "@") {
+		return false, "", fmt.Errorf("请输入有效的邮箱地址")
+	}
+
+	if role != "editor" && role != "viewer" {
+		return false, "", fmt.Errorf("成员角色只能是 editor 或 viewer")
+	}
+
+	user, _, found, err := s.store.FindUserByEmail(ctx, email)
+
+	if err != nil {
+		return false, "", err
+	}
+
+	if found {
+		roleValue, isMember, err := s.store.SiteRole(ctx, user.ID, siteSlug)
+
+		if err != nil {
+			return false, "", err
+		}
+
+		if isMember {
+			if roleValue == "owner" {
+				return false, "", fmt.Errorf("站点所有者已经是成员")
+			}
+
+			return false, "", fmt.Errorf("这个用户已经是站点成员")
+		}
+
+		if err := s.store.AddMember(ctx, siteSlug, user.ID, role); err != nil {
+			return false, "", err
+		}
+
+		return true, "", nil
+	}
+
+	token, err := randomToken(24)
+
+	if err != nil {
+		return false, "", err
+	}
+
+	expiresAt := s.now().UTC().Add(7 * 24 * time.Hour)
+
+	if err := s.store.CreateInvitation(
+		ctx,
+		siteSlug,
+		email,
+		role,
+		tokenHash(token),
+		expiresAt,
+		invitedBy,
+	); err != nil {
+		return false, "", err
+	}
+
+	return false, token, nil
+}
+
+func (s *Service) UpdateMemberRole(ctx context.Context, siteSlug string, userID string, role string) error {
+	if role != "editor" && role != "viewer" {
+		return fmt.Errorf("成员角色只能是 editor 或 viewer")
+	}
+
+	current, found, err := s.store.SiteRole(ctx, userID, siteSlug)
+
+	if err != nil {
+		return err
+	}
+
+	if !found {
+		return fmt.Errorf("成员不存在")
+	}
+
+	if current == "owner" {
+		return fmt.Errorf("不能修改站点所有者的角色")
+	}
+
+	return s.store.UpdateMemberRole(ctx, siteSlug, userID, role)
+}
+
+func (s *Service) RemoveMember(ctx context.Context, siteSlug string, userID string) error {
+	current, found, err := s.store.SiteRole(ctx, userID, siteSlug)
+
+	if err != nil {
+		return err
+	}
+
+	if !found {
+		return fmt.Errorf("成员不存在")
+	}
+
+	if current == "owner" {
+		return fmt.Errorf("不能移除站点所有者")
+	}
+
+	return s.store.RemoveMember(ctx, siteSlug, userID)
+}
+
+func (s *Service) Invitation(ctx context.Context, token string) (Invitation, bool, error) {
+	return s.store.FindInvitation(ctx, tokenHash(strings.TrimSpace(token)))
+}
+
+func (s *Service) AcceptInvitation(ctx context.Context, token string, userID string) (string, error) {
+	return s.store.AcceptInvitation(ctx, tokenHash(strings.TrimSpace(token)), userID)
+}
+
 func (s *Service) CreateEmailVerification(ctx context.Context, userID string) (string, error) {
 	token, err := randomToken(32)
 

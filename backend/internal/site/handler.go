@@ -2,10 +2,25 @@ package site
 
 import (
 	"net/http"
+	"strings"
 
 	"dreamsite/backend/internal/config"
 	"dreamsite/backend/internal/httpx"
 )
+
+// SlugFromRequest resolves the public site slug from ?site= or X-DS-Site,
+// falling back to the configured default site.
+func SlugFromRequest(cfg config.Config, r *http.Request) string {
+	if slug := strings.TrimSpace(r.URL.Query().Get("site")); slug != "" {
+		return slug
+	}
+
+	if slug := strings.TrimSpace(r.Header.Get("X-DS-Site")); slug != "" {
+		return slug
+	}
+
+	return cfg.SiteSlug
+}
 
 type siteResponse struct {
 	Site struct {
@@ -33,7 +48,7 @@ type moduleSummary struct {
 func Handler(cfg config.Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var response siteResponse
-		response.Site.Slug = cfg.SiteSlug
+		response.Site.Slug = SlugFromRequest(cfg, r)
 		response.Site.Name = "光之间"
 		response.Site.Tagline = "PRIVATE DREAM SPACE"
 		response.Site.Locale = "zh-CN"
@@ -57,7 +72,7 @@ func ConfigHandler(cfg config.Config) http.HandlerFunc {
 		httpx.JSON(w, http.StatusOK, map[string]any{
 			"schemaVersion": 1,
 			"site": map[string]any{
-				"slug":       cfg.SiteSlug,
+				"slug":       SlugFromRequest(cfg, r),
 				"name":       "光之间",
 				"locale":     "zh-CN",
 				"timezone":   "Asia/Shanghai",

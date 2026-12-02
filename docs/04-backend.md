@@ -218,6 +218,15 @@ GET    /api/v1/oauth/callback                 OAuth 回调（state 校验）
 GET    /api/v1/admin/system                   读取平台 SMTP / URL / 邮箱验证设置
 PUT    /api/v1/admin/system                   保存平台设置（需要平台管理令牌）
 POST   /api/v1/admin/system/test-email        发送 SMTP 测试邮件
+GET    /api/v1/admin/members                  站点成员与待接受邀请
+POST   /api/v1/admin/members/invite           邀请成员（editor / viewer）
+PATCH  /api/v1/admin/members/{userID}         修改成员角色
+DELETE /api/v1/admin/members/{userID}         移除成员
+
+# 公开站点
+GET    /api/v1/site?site={slug}               公开站点信息
+GET    /api/v1/site/identity?site={slug}      公开身份
+GET    /api/v1/site/layout?site={slug}        公开布局
 
 # 账号与多站点
 POST   /api/v1/auth/register                  注册并创建默认站点
@@ -500,7 +509,9 @@ ai_bindings 1 ──< site_ai_settings >── 1 sites
 - **绑定方式**：支持 `auth_type=api_key` 与 `auth_type=oauth`。OAuth 使用标准授权码流程：`/api/v1/admin/oauth/start` 生成带 state 的授权地址，回调校验 state 后交换 token，access/refresh token 加密存储；访问令牌过期时自动用 refresh token 刷新。OAuth 授权地址、令牌地址、Client ID/Secret 与回调地址均在 `/manage` 配置，适配支持标准 OAuth 2.0 的供应商。
 - **低余额通知**：每次余量查询成功后检查阈值；低于阈值且超过冷却时间时，向 Webhook（通用 JSON / 企业微信 / 钉钉）或 SMTP 邮箱发送提醒，并记录 `last_alert_at`。SMTP 在 `/manage → 系统设置` 配置，Webhook 与收件人在站点通知面板配置。
 - **登录 OAuth**：GitHub / Google 使用标准 OAuth 2.0 授权码流程；`/api/v1/auth/oauth/{provider}/start` 生成带 state 的授权地址，回调校验 state 后交换 token、读取用户信息、按「OAuth 账号 → 邮箱」顺序匹配或创建用户，并写入 `user_oauth_accounts`。Client ID/Secret 在 `/manage → 系统设置` 配置。
-- **登录限流**：注册、登录、邮箱验证、找回密码、重置密码按 IP 限流，默认 20 次/分钟，超过返回 429 `RATE_LIMITED`。
+- **登录限流**：注册、登录、邮箱验证、找回密码、重置密码按 IP 限流，默认 20 次/分钟，阈值和窗口可在 `/manage → 系统设置` 配置，超过返回 429 `RATE_LIMITED`。
+- **成员权限**：`owner` 可管理 AI、余量、通知、OAuth、成员与全部内容；`editor` 可编辑身份/布局；`viewer` 只读。邀请已注册用户时直接加入，未注册用户生成 7 天一次性邀请链接。
+- **公开站点**：`/api/v1/site/*` 支持 `?site={slug}` 或 `X-DS-Site`，前端首页、身份与布局按当前站点加载；域名路由待后续接入。
 
 ### 10.7 配置
 

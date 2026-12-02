@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"dreamsite/backend/internal/admin"
+	"dreamsite/backend/internal/auth"
 	"dreamsite/backend/internal/notify"
 	"dreamsite/backend/internal/quota"
 	"dreamsite/backend/internal/secrets"
@@ -28,9 +29,13 @@ func newHandler(t *testing.T) http.Handler {
 	}
 
 	service := settings.NewService(settings.NewMemoryStore(), cipher)
-	handler := admin.NewHandler(service, nil, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := admin.NewHandler(service, nil, nil, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	return admin.RequireToken("test-token")(http.HandlerFunc(handler.Get))
+}
+
+func asPlatformAdmin(r *http.Request) *http.Request {
+	return r.WithContext(auth.WithSite(r.Context(), auth.SiteInfo{Role: "platform_admin"}))
 }
 
 func TestAdminRequiresToken(t *testing.T) {
@@ -70,7 +75,7 @@ func TestAdminPutSettings(t *testing.T) {
 	}
 
 	service := settings.NewService(settings.NewMemoryStore(), cipher)
-	handler := admin.NewHandler(service, nil, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := admin.NewHandler(service, nil, nil, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	router := admin.RequireToken("test-token")(http.HandlerFunc(handler.Put))
 	request := httptest.NewRequest(
 		http.MethodPut,
@@ -129,11 +134,11 @@ func TestAdminQuotaHistory(t *testing.T) {
 		}
 	}
 
-	handler := admin.NewHandler(nil, nil, nil, nil, history, nil, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := admin.NewHandler(nil, nil, nil, nil, history, nil, nil, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/admin/quota/history?days=7", nil)
 	recorder := httptest.NewRecorder()
 
-	handler.GetQuotaHistory(recorder, request)
+	handler.GetQuotaHistory(recorder, asPlatformAdmin(request))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", recorder.Code, recorder.Body.String())
@@ -154,11 +159,11 @@ func TestAdminQuotaHistory(t *testing.T) {
 }
 
 func TestAdminQuotaHistoryClampsDays(t *testing.T) {
-	handler := admin.NewHandler(nil, nil, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := admin.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/admin/quota/history?days=999", nil)
 	recorder := httptest.NewRecorder()
 
-	handler.GetQuotaHistory(recorder, request)
+	handler.GetQuotaHistory(recorder, asPlatformAdmin(request))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", recorder.Code, recorder.Body.String())
@@ -182,11 +187,11 @@ func TestAdminNotifications(t *testing.T) {
 		notify.SMTPConfig{},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 	)
-	handler := admin.NewHandler(nil, nil, nil, nil, nil, notifyService, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := admin.NewHandler(nil, nil, nil, nil, nil, notifyService, nil, nil, admin.Config{SiteSlug: "hikari"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	getRequest := httptest.NewRequest(http.MethodGet, "/api/v1/admin/notifications", nil)
 	getRecorder := httptest.NewRecorder()
-	handler.GetNotifications(getRecorder, getRequest)
+	handler.GetNotifications(getRecorder, asPlatformAdmin(getRequest))
 
 	if getRecorder.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", getRecorder.Code, getRecorder.Body.String())
@@ -210,7 +215,7 @@ func TestAdminNotifications(t *testing.T) {
 		}`),
 	)
 	putRecorder := httptest.NewRecorder()
-	handler.PutNotifications(putRecorder, putRequest)
+	handler.PutNotifications(putRecorder, asPlatformAdmin(putRequest))
 
 	if putRecorder.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", putRecorder.Code, putRecorder.Body.String())

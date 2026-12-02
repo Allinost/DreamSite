@@ -41,6 +41,16 @@ export function clearCurrentSite() {
   localStorage.removeItem(SITE_KEY);
 }
 
+export function publicSiteSuffix(): string {
+  if (typeof window === 'undefined') {
+    return '';
+  }
+
+  const site = new URLSearchParams(window.location.search).get('site') || getCurrentSite();
+
+  return site ? `?site=${encodeURIComponent(site)}` : '';
+}
+
 export function getAdminToken(): string {
   if (typeof window === 'undefined') {
     return '';
@@ -207,6 +217,116 @@ export function firstSiteSlug(session: AuthSession): string {
 export interface OAuthProvider {
   provider: string;
   label: string;
+}
+
+export interface SiteMember {
+  userId: string;
+  email: string;
+  displayName: string;
+  role: string;
+  createdAt: string;
+}
+
+export interface SiteInvitation {
+  id: string;
+  siteSlug: string;
+  siteName: string;
+  email: string;
+  role: string;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export async function fetchMembers(): Promise<{
+  members: SiteMember[];
+  invitations: SiteInvitation[];
+  site: string;
+}> {
+  const response = await apiFetch('/api/v1/admin/members');
+
+  if (!response.ok) {
+    throw new Error(await readApiError(response));
+  }
+
+  return (await response.json()) as {
+    members: SiteMember[];
+    invitations: SiteInvitation[];
+    site: string;
+  };
+}
+
+export async function inviteMember(
+  email: string,
+  role: string,
+): Promise<{ added: boolean; inviteUrl?: string; emailSent?: boolean; devToken?: string }> {
+  const response = await apiFetch('/api/v1/admin/members/invite', {
+    method: 'POST',
+    body: JSON.stringify({ email, role }),
+  });
+
+  if (!response.ok) {
+    throw new Error(await readApiError(response));
+  }
+
+  return (await response.json()) as {
+    added: boolean;
+    inviteUrl?: string;
+    emailSent?: boolean;
+    devToken?: string;
+  };
+}
+
+export async function updateMemberRole(userId: string, role: string): Promise<void> {
+  const response = await apiFetch(`/api/v1/admin/members/${encodeURIComponent(userId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ role }),
+  });
+
+  if (!response.ok) {
+    throw new Error(await readApiError(response));
+  }
+}
+
+export async function removeMember(userId: string): Promise<void> {
+  const response = await apiFetch(`/api/v1/admin/members/${encodeURIComponent(userId)}`, {
+    method: 'DELETE',
+  });
+
+  if (!response.ok) {
+    throw new Error(await readApiError(response));
+  }
+}
+
+export async function fetchInvitation(token: string): Promise<{
+  invitation: SiteInvitation;
+  authenticated: boolean;
+  userEmail: string;
+  canAccept: boolean;
+}> {
+  const response = await apiFetch(`/api/v1/auth/invitations/${encodeURIComponent(token)}`);
+
+  if (!response.ok) {
+    throw new Error(await readApiError(response));
+  }
+
+  return (await response.json()) as {
+    invitation: SiteInvitation;
+    authenticated: boolean;
+    userEmail: string;
+    canAccept: boolean;
+  };
+}
+
+export async function acceptInvitation(token: string): Promise<{ site: string }> {
+  const response = await apiFetch(`/api/v1/auth/invitations/${encodeURIComponent(token)}/accept`, {
+    method: 'POST',
+  });
+
+  if (!response.ok) {
+    throw new Error(await readApiError(response));
+  }
+
+  return (await response.json()) as { site: string };
 }
 
 export async function fetchOAuthProviders(): Promise<OAuthProvider[]> {

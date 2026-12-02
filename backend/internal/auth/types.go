@@ -23,6 +23,24 @@ type Site struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+type Member struct {
+	UserID      string    `json:"userId"`
+	Email       string    `json:"email"`
+	DisplayName string    `json:"displayName"`
+	Role        string    `json:"role"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+type Invitation struct {
+	ID        string    `json:"id"`
+	SiteSlug  string    `json:"siteSlug"`
+	SiteName  string    `json:"siteName"`
+	Email     string    `json:"email"`
+	Role      string    `json:"role"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
 type Store interface {
 	CreateUser(ctx context.Context, email string, passwordHash string, displayName string) (User, error)
 	FindUserByEmail(ctx context.Context, email string) (User, string, bool, error)
@@ -39,4 +57,12 @@ type Store interface {
 	ConsumeAuthToken(ctx context.Context, kind string, hash string) (string, bool, error)
 	FindUserByOAuth(ctx context.Context, provider string, accountID string) (User, bool, error)
 	LinkOAuthAccount(ctx context.Context, userID string, provider string, accountID string) error
+	ListMembers(ctx context.Context, siteSlug string) ([]Member, error)
+	AddMember(ctx context.Context, siteSlug string, userID string, role string) error
+	UpdateMemberRole(ctx context.Context, siteSlug string, userID string, role string) error
+	RemoveMember(ctx context.Context, siteSlug string, userID string) error
+	CreateInvitation(ctx context.Context, siteSlug string, email string, role string, tokenHash string, expiresAt time.Time, invitedBy string) error
+	ListInvitations(ctx context.Context, siteSlug string) ([]Invitation, error)
+	FindInvitation(ctx context.Context, tokenHash string) (Invitation, bool, error)
+	AcceptInvitation(ctx context.Context, tokenHash string, userID string) (string, error)
 }

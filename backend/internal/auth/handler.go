@@ -393,6 +393,55 @@ func (h *Handler) OAuthLoginCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, webBase+"/sites?oauth=success", http.StatusFound)
 }
 
+func (h *Handler) Invitation(w http.ResponseWriter, r *http.Request) {
+	token := strings.TrimSpace(chi.URLParam(r, "token"))
+	invitation, found, err := h.service.Invitation(r.Context(), token)
+
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, "INVITATION_FAILED", "读取邀请失败。")
+		return
+	}
+
+	if !found {
+		httpx.Error(w, http.StatusNotFound, "INVITATION_NOT_FOUND", "邀请链接无效或已过期。")
+		return
+	}
+
+	user, _, authenticated, _ := h.current(r)
+	canAccept := authenticated && strings.EqualFold(user.Email, invitation.Email)
+
+	httpx.JSON(w, http.StatusOK, map[string]any{
+		"invitation":    invitation,
+		"authenticated": authenticated,
+		"userEmail":     user.Email,
+		"canAccept":     canAccept,
+	})
+}
+
+func (h *Handler) AcceptInvitation(w http.ResponseWriter, r *http.Request) {
+	user, _, ok, err := h.current(r)
+
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, "SESSION_FAILED", "读取会话失败。")
+		return
+	}
+
+	if !ok {
+		httpx.Error(w, http.StatusUnauthorized, "NOT_AUTHENTICATED", "请先登录。")
+		return
+	}
+
+	token := strings.TrimSpace(chi.URLParam(r, "token"))
+	siteSlug, err := h.service.AcceptInvitation(r.Context(), token, user.ID)
+
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "INVITATION_ACCEPT_FAILED", err.Error())
+		return
+	}
+
+	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true, "site": siteSlug})
+}
+
 func (h *Handler) sendVerification(r *http.Request, user User) (bool, string) {
 	if h.platform == nil {
 		return false, ""

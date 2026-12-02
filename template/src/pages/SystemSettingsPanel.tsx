@@ -29,6 +29,8 @@ interface SystemSettings {
   googleEnabled: boolean;
   googleClientId: string;
   hasGoogleSecret: boolean;
+  authRateLimit: number;
+  authRateWindowSeconds: number;
   updatedAt: string;
   configured: boolean;
 }
@@ -74,6 +76,8 @@ export function SystemSettingsPanel() {
   const [googleClientId, setGoogleClientId] = useState('');
   const [googleClientSecret, setGoogleClientSecret] = useState('');
   const [clearGoogleSecret, setClearGoogleSecret] = useState(false);
+  const [authRateLimit, setAuthRateLimit] = useState(20);
+  const [authRateWindowSeconds, setAuthRateWindowSeconds] = useState(60);
   const [current, setCurrent] = useState<SystemSettings | null>(null);
   const [testTo, setTestTo] = useState('');
   const [status, setStatus] = useState<Status>(null);
@@ -118,6 +122,8 @@ export function SystemSettingsPanel() {
       setGithubClientId(data.githubClientId || '');
       setGoogleEnabled(data.googleEnabled);
       setGoogleClientId(data.googleClientId || '');
+      setAuthRateLimit(data.authRateLimit || 20);
+      setAuthRateWindowSeconds(data.authRateWindowSeconds || 60);
       setSmtpPassword('');
       setClearSmtpPassword(false);
       setStatus({ tone: 'success', text: '已读取平台设置。' });
@@ -160,6 +166,8 @@ export function SystemSettingsPanel() {
           googleClientId,
           googleClientSecret,
           clearGoogleSecret,
+          authRateLimit,
+          authRateWindowSeconds,
         }),
       })) as SystemSettings;
 
@@ -426,6 +434,31 @@ export function SystemSettingsPanel() {
             ) : null}
           </div>
         </div>
+      </div>
+
+      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        <label className="block text-xs text-[var(--ds-color-text-muted)]">
+          登录限流次数
+          <input
+            className={fieldClass}
+            type="number"
+            min={1}
+            max={1000}
+            value={authRateLimit}
+            onChange={(event) => setAuthRateLimit(Number(event.target.value))}
+          />
+        </label>
+        <label className="block text-xs text-[var(--ds-color-text-muted)]">
+          限流窗口（秒）
+          <input
+            className={fieldClass}
+            type="number"
+            min={10}
+            max={3600}
+            value={authRateWindowSeconds}
+            onChange={(event) => setAuthRateWindowSeconds(Number(event.target.value))}
+          />
+        </label>
       </div>
 
       <div className="mt-5 flex flex-wrap items-end gap-3 rounded-[var(--ds-radius-md)] border border-dashed border-[var(--ds-color-border)] p-3">

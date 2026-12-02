@@ -1,6 +1,6 @@
 # 10 · 用户登录与多站点切换设计
 
-> 状态：MVP 已实现账号密码登录、HttpOnly Cookie 会话、站点列表/新建与 `X-DS-Site` 切换；邮箱验证、找回密码、GitHub/Google OAuth 登录与登录限流已接入，配置在管理后台。邀请成员与角色细化仍按本文后续阶段推进。
+> 状态：MVP 已实现账号密码登录、HttpOnly Cookie 会话、站点列表/新建与 `X-DS-Site` 切换；邮箱验证、找回密码、GitHub/Google OAuth 登录、登录限流、成员邀请与 owner/editor/viewer 权限已接入。公开站点支持 `?site=slug`，自定义域名与 Redis 多实例存储仍待后续。
 > 当前实现：`backend/internal/auth`、`backend/internal/platform`、`/api/v1/auth/*`、`/api/v1/me/sites`、`/api/v1/admin/system`、`/login`、`/register`、`/sites`、`/verify-email`、`/forgot-password`、`/reset-password`。
 
 ## 1. 范围

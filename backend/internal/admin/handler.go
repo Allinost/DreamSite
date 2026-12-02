@@ -18,6 +18,8 @@ import (
 	"dreamsite/backend/internal/platform"
 	"dreamsite/backend/internal/quota"
 	"dreamsite/backend/internal/settings"
+
+	"github.com/go-chi/chi/v5"
 )
 
 type Config struct {
@@ -36,6 +38,7 @@ type Handler struct {
 	quotaHistory     quota.HistoryStore
 	notifyService    *notify.Service
 	platformService  *platform.Service
+	authService      *auth.Service
 	quotaSystemToken string
 	quotaUserID      string
 	siteSlug         string
@@ -52,6 +55,7 @@ func NewHandler(
 	quotaHistory quota.HistoryStore,
 	notifyService *notify.Service,
 	platformService *platform.Service,
+	authService *auth.Service,
 	cfg Config,
 	logger *slog.Logger,
 ) *Handler {
@@ -63,6 +67,7 @@ func NewHandler(
 		quotaHistory:     quotaHistory,
 		notifyService:    notifyService,
 		platformService:  platformService,
+		authService:      authService,
 		quotaSystemToken: cfg.QuotaSystemToken,
 		quotaUserID:      cfg.QuotaUserID,
 		siteSlug:         cfg.SiteSlug,
@@ -78,6 +83,10 @@ type settingsResponse struct {
 }
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
+	if !h.requireSiteRole(w, r, "owner") {
+		return
+	}
+
 	public, found, err := h.service.Public(r.Context(), h.siteSlugFor(r))
 
 	if err != nil {
@@ -97,6 +106,10 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Put(w http.ResponseWriter, r *http.Request) {
+	if !h.requireSiteRole(w, r, "owner") {
+		return
+	}
+
 	var input settings.SaveInput
 
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&input); err != nil {
@@ -151,6 +164,10 @@ func (h *Handler) GetIdentity(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) PutIdentity(w http.ResponseWriter, r *http.Request) {
+	if !h.requireSiteRole(w, r, "owner", "editor") {
+		return
+	}
+
 	if h.identityService == nil {
 		httpx.Error(w, http.StatusServiceUnavailable, "IDENTITY_DISABLED", "身份配置服务未启用。")
 		return
@@ -208,6 +225,10 @@ func (h *Handler) GetLayout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) PutLayout(w http.ResponseWriter, r *http.Request) {
+	if !h.requireSiteRole(w, r, "owner", "editor") {
+		return
+	}
+
 	if h.layoutService == nil {
 		httpx.Error(w, http.StatusServiceUnavailable, "LAYOUT_DISABLED", "布局服务未启用。")
 		return
@@ -236,6 +257,10 @@ func (h *Handler) PutLayout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) GetQuota(w http.ResponseWriter, r *http.Request) {
+	if !h.requireSiteRole(w, r, "owner") {
+		return
+	}
+
 	if h.quotaClient == nil || h.service == nil {
 		httpx.Error(w, http.StatusServiceUnavailable, "QUOTA_DISABLED", "余量查询未启用。")
 		return
@@ -314,6 +339,10 @@ type quotaHistoryResponse struct {
 }
 
 func (h *Handler) GetQuotaHistory(w http.ResponseWriter, r *http.Request) {
+	if !h.requireSiteRole(w, r, "owner") {
+		return
+	}
+
 	days := 7
 
 	if raw := strings.TrimSpace(r.URL.Query().Get("days")); raw != "" {
@@ -371,6 +400,10 @@ type notificationsResponse struct {
 }
 
 func (h *Handler) GetNotifications(w http.ResponseWriter, r *http.Request) {
+	if !h.requireSiteRole(w, r, "owner") {
+		return
+	}
+
 	if h.notifyService == nil {
 		httpx.Error(w, http.StatusServiceUnavailable, "NOTIFICATIONS_DISABLED", "通知服务未启用。")
 		return
@@ -398,6 +431,10 @@ func (h *Handler) GetNotifications(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) PutNotifications(w http.ResponseWriter, r *http.Request) {
+	if !h.requireSiteRole(w, r, "owner") {
+		return
+	}
+
 	if h.notifyService == nil {
 		httpx.Error(w, http.StatusServiceUnavailable, "NOTIFICATIONS_DISABLED", "通知服务未启用。")
 		return
@@ -434,6 +471,10 @@ type notificationTestResponse struct {
 }
 
 func (h *Handler) TestNotification(w http.ResponseWriter, r *http.Request) {
+	if !h.requireSiteRole(w, r, "owner") {
+		return
+	}
+
 	if h.notifyService == nil {
 		httpx.Error(w, http.StatusServiceUnavailable, "NOTIFICATIONS_DISABLED", "通知服务未启用。")
 		return
@@ -450,6 +491,10 @@ func (h *Handler) TestNotification(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) StartOAuth(w http.ResponseWriter, r *http.Request) {
+	if !h.requireSiteRole(w, r, "owner") {
+		return
+	}
+
 	if h.service == nil {
 		httpx.Error(w, http.StatusServiceUnavailable, "OAUTH_DISABLED", "OAuth 授权未启用。")
 		return
@@ -504,6 +549,10 @@ func (h *Handler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Test(w http.ResponseWriter, r *http.Request) {
+	if !h.requireSiteRole(w, r, "owner") {
+		return
+	}
+
 	var input settings.SaveInput
 
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&input); err != nil {
@@ -542,6 +591,28 @@ func (h *Handler) requirePlatformAdmin(w http.ResponseWriter, r *http.Request) b
 	}
 
 	return true
+}
+
+func (h *Handler) requireSiteRole(w http.ResponseWriter, r *http.Request, roles ...string) bool {
+	info, ok := auth.SiteFromContext(r.Context())
+
+	if !ok {
+		httpx.Error(w, http.StatusUnauthorized, "NOT_AUTHENTICATED", "请先登录。")
+		return false
+	}
+
+	if info.Role == "platform_admin" {
+		return true
+	}
+
+	for _, role := range roles {
+		if info.Role == role {
+			return true
+		}
+	}
+
+	httpx.Error(w, http.StatusForbidden, "ROLE_REQUIRED", "当前角色没有这个操作权限。")
+	return false
 }
 
 type systemResponse struct {
@@ -645,6 +716,168 @@ func (h *Handler) TestSystemEmail(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+type membersResponse struct {
+	Members     []auth.Member     `json:"members"`
+	Invitations []auth.Invitation `json:"invitations"`
+	Site        string            `json:"site"`
+}
+
+func (h *Handler) GetMembers(w http.ResponseWriter, r *http.Request) {
+	if !h.requireSiteRole(w, r, "owner") {
+		return
+	}
+
+	siteSlug := h.siteSlugFor(r)
+	members, err := h.serviceMembers(r, siteSlug)
+
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, "MEMBERS_LOAD_FAILED", "读取站点成员失败。")
+		return
+	}
+
+	invitations, err := h.invitations(r, siteSlug)
+
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, "INVITATIONS_LOAD_FAILED", "读取邀请失败。")
+		return
+	}
+
+	httpx.JSON(w, http.StatusOK, membersResponse{Members: members, Invitations: invitations, Site: siteSlug})
+}
+
+func (h *Handler) serviceMembers(r *http.Request, siteSlug string) ([]auth.Member, error) {
+	if h.authService == nil {
+		return nil, nil
+	}
+
+	return h.authService.ListMembers(r.Context(), siteSlug)
+}
+
+func (h *Handler) invitations(r *http.Request, siteSlug string) ([]auth.Invitation, error) {
+	if h.authService == nil {
+		return nil, nil
+	}
+
+	return h.authService.ListInvitations(r.Context(), siteSlug)
+}
+
+type inviteMemberInput struct {
+	Email string `json:"email"`
+	Role  string `json:"role"`
+}
+
+func (h *Handler) InviteMember(w http.ResponseWriter, r *http.Request) {
+	if !h.requireSiteRole(w, r, "owner") {
+		return
+	}
+
+	if h.authService == nil {
+		httpx.Error(w, http.StatusServiceUnavailable, "AUTH_DISABLED", "账号服务未启用。")
+		return
+	}
+
+	var input inviteMemberInput
+
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&input); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "INVALID_BODY", "请求体不是合法的 JSON。")
+		return
+	}
+
+	info, _ := auth.SiteFromContext(r.Context())
+	siteSlug := h.siteSlugFor(r)
+	added, token, err := h.authService.InviteMember(r.Context(), siteSlug, input.Email, input.Role, info.UserID)
+
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "INVITE_FAILED", err.Error())
+		return
+	}
+
+	response := map[string]any{"ok": true, "added": added, "site": siteSlug}
+
+	if !added && token != "" {
+		inviteURL := ""
+		emailSent := false
+
+		if h.platformService != nil {
+			settings, _, settingsErr := h.platformService.Public(r.Context())
+
+			if settingsErr == nil {
+				inviteURL = strings.TrimRight(settings.WebBaseURL, "/") + "/invite?token=" + url.QueryEscape(token)
+				body := "你被邀请加入 DreamSite 站点「" + siteSlug + "」，角色为 " + input.Role + "。\n\n" +
+					"打开下面的链接接受邀请（7 天内有效）：\n" + inviteURL + "\n\n" +
+					"如果还不是 DreamSite 用户，请先使用这个邮箱注册。"
+
+				if sendErr := h.platformService.SendEmail(
+					r.Context(),
+					[]string{input.Email},
+					"DreamSite 站点邀请",
+					body,
+				); sendErr == nil {
+					emailSent = true
+				}
+			}
+		}
+
+		response["inviteUrl"] = inviteURL
+		response["emailSent"] = emailSent
+		response["devToken"] = token
+	}
+
+	h.logger.Info("site member invitation", "site", siteSlug, "email", input.Email, "role", input.Role, "added", added)
+	httpx.JSON(w, http.StatusOK, response)
+}
+
+type memberRoleInput struct {
+	Role string `json:"role"`
+}
+
+func (h *Handler) UpdateMember(w http.ResponseWriter, r *http.Request) {
+	if !h.requireSiteRole(w, r, "owner") {
+		return
+	}
+
+	if h.authService == nil {
+		httpx.Error(w, http.StatusServiceUnavailable, "AUTH_DISABLED", "账号服务未启用。")
+		return
+	}
+
+	var input memberRoleInput
+
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&input); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "INVALID_BODY", "请求体不是合法的 JSON。")
+		return
+	}
+
+	userID := strings.TrimSpace(chi.URLParam(r, "userID"))
+
+	if err := h.authService.UpdateMemberRole(r.Context(), h.siteSlugFor(r), userID, input.Role); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "MEMBER_UPDATE_FAILED", err.Error())
+		return
+	}
+
+	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (h *Handler) RemoveMember(w http.ResponseWriter, r *http.Request) {
+	if !h.requireSiteRole(w, r, "owner") {
+		return
+	}
+
+	if h.authService == nil {
+		httpx.Error(w, http.StatusServiceUnavailable, "AUTH_DISABLED", "账号服务未启用。")
+		return
+	}
+
+	userID := strings.TrimSpace(chi.URLParam(r, "userID"))
+
+	if err := h.authService.RemoveMember(r.Context(), h.siteSlugFor(r), userID); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "MEMBER_REMOVE_FAILED", err.Error())
+		return
+	}
+
+	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 func RequireToken(token string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -668,7 +901,9 @@ func RequireToken(token string) func(http.Handler) http.Handler {
 				return
 			}
 
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(w, r.WithContext(auth.WithSite(r.Context(), auth.SiteInfo{
+				Role: "platform_admin",
+			})))
 		})
 	}
 }

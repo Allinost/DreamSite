@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -27,6 +28,12 @@ type memoryAuthToken struct {
 	ExpiresAt time.Time
 }
 
+type memoryInvitation struct {
+	Invitation
+	TokenHash string
+	Accepted  bool
+}
+
 type MemoryStore struct {
 	mu           sync.RWMutex
 	users        map[string]*memoryUser
@@ -34,6 +41,7 @@ type MemoryStore struct {
 	sessions     map[string]memorySession
 	tokens       map[string]memoryAuthToken
 	oauthUsers   map[string]string
+	invitations  map[string]memoryInvitation
 	sites        map[string]*memorySite
 	members      map[string]map[string]string
 }
@@ -45,6 +53,7 @@ func NewMemoryStore() *MemoryStore {
 		sessions:     make(map[string]memorySession),
 		tokens:       make(map[string]memoryAuthToken),
 		oauthUsers:   make(map[string]string),
+		invitations:  make(map[string]memoryInvitation),
 		sites:        make(map[string]*memorySite),
 		members:      make(map[string]map[string]string),
 	}
@@ -295,4 +304,160 @@ func (s *MemoryStore) LinkOAuthAccount(ctx context.Context, userID string, provi
 	s.oauthUsers[provider+":"+accountID] = userID
 
 	return nil
+}
+
+func (s *MemoryStore) ListMembers(ctx context.Context, siteSlug string) ([]Member, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	members := s.members[siteSlug]
+	result := make([]Member, 0, len(members))
+
+	for userID, role := range members {
+		user, found := s.users[userID]
+
+		if !found {
+			continue
+		}
+
+		result = append(result, Member{
+			UserID:      user.ID,
+			Email:       user.Email,
+			DisplayName: user.DisplayName,
+			Role:        role,
+			CreatedAt:   user.CreatedAt,
+		})
+	}
+
+	return result, nil
+}
+
+func (s *MemoryStore) AddMember(ctx context.Context, siteSlug string, userID string, role string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.members[siteSlug] == nil {
+		s.members[siteSlug] = make(map[string]string)
+	}
+
+	s.members[siteSlug][userID] = role
+
+	return nil
+}
+
+func (s *MemoryStore) UpdateMemberRole(ctx context.Context, siteSlug string, userID string, role string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.members[siteSlug] == nil {
+		return fmt.Errorf("site not found")
+	}
+
+	s.members[siteSlug][userID] = role
+
+	return nil
+}
+
+func (s *MemoryStore) RemoveMember(ctx context.Context, siteSlug string, userID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if members := s.members[siteSlug]; members != nil {
+		delete(members, userID)
+	}
+
+	return nil
+}
+
+func (s *MemoryStore) CreateInvitation(
+	ctx context.Context,
+	siteSlug string,
+	email string,
+	role string,
+	tokenHash string,
+	expiresAt time.Time,
+	invitedBy string,
+) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	site, found := s.sites[siteSlug]
+
+	if !found {
+		return fmt.Errorf("site not found")
+	}
+
+	s.invitations[tokenHash] = memoryInvitation{
+		Invitation: Invitation{
+			ID:        tokenHash,
+			SiteSlug:  siteSlug,
+			SiteName:  site.Name,
+			Email:     email,
+			Role:      role,
+			ExpiresAt: expiresAt,
+			CreatedAt: time.Now().UTC(),
+		},
+		TokenHash: tokenHash,
+	}
+
+	return nil
+}
+
+func (s *MemoryStore) ListInvitations(ctx context.Context, siteSlug string) ([]Invitation, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	result := make([]Invitation, 0)
+
+	for _, invitation := range s.invitations {
+		if invitation.SiteSlug == siteSlug && !invitation.Accepted {
+			result = append(result, invitation.Invitation)
+		}
+	}
+
+	return result, nil
+}
+
+func (s *MemoryStore) FindInvitation(ctx context.Context, tokenHash string) (Invitation, bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	invitation, found := s.invitations[tokenHash]
+
+	if !found || invitation.Accepted || invitation.ExpiresAt.Before(time.Now().UTC()) {
+		return Invitation{}, false, nil
+	}
+
+	return invitation.Invitation, true, nil
+}
+
+func (s *MemoryStore) AcceptInvitation(ctx context.Context, tokenHash string, userID string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	invitation, found := s.invitations[tokenHash]
+
+	if !found || invitation.Accepted || invitation.ExpiresAt.Before(time.Now().UTC()) {
+		return "", fmt.Errorf("邀请链接无效或已过期")
+	}
+
+	user, found := s.users[userID]
+
+	if !found {
+		return "", fmt.Errorf("用户不存在")
+	}
+
+	if !strings.EqualFold(user.Email, invitation.Email) {
+		return "", fmt.Errorf("请使用被邀请的邮箱登录")
+	}
+
+	if s.members[invitation.SiteSlug] == nil {
+		s.members[invitation.SiteSlug] = make(map[string]string)
+	}
+
+	s.members[invitation.SiteSlug][userID] = invitation.Role
+	invitation.Accepted = true
+	s.invitations[tokenHash] = invitation
+
+	return invitation.SiteSlug, nil
 }

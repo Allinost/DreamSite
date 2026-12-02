@@ -77,6 +77,7 @@ site_members ──N── sites ──1── site_ai_settings ──N── ai
 | email_verification_enabled | boolean | 邮箱验证开关 |
 | github_enabled / github_client_id / github_client_secret_encrypted | boolean/text/text | GitHub 登录 |
 | google_enabled / google_client_id / google_client_secret_encrypted | boolean/text/text | Google 登录 |
+| auth_rate_limit / auth_rate_window_seconds | integer | 登录限流次数与窗口 |
 | updated_at | timestamptz | 更新时间 |
 
 平台设置只允许携带 `X-Admin-Token` 的请求读写，站点 owner 会话访问会返回 403。
@@ -92,6 +93,22 @@ site_members ──N── sites ──1── site_ai_settings ──N── ai
 | created_at | timestamptz | 创建时间 |
 
 唯一键 `(provider, provider_account_id)`。OAuth 登录按该表匹配用户；没有绑定时按邮箱匹配，仍没有则创建新用户并生成默认站点。
+
+### site_invitations
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| id | uuid pk | 邀请 |
+| site_id | uuid fk sites | 站点 |
+| email | text | 被邀请邮箱 |
+| role | text | `editor` / `viewer` |
+| token_hash | text unique | 邀请链接 token 的 SHA-256 |
+| invited_by | uuid fk users null | 邀请人 |
+| expires_at | timestamptz | 默认 7 天 |
+| accepted_at | timestamptz | 接受时间 |
+| created_at | timestamptz | 创建时间 |
+
+唯一键 `(site_id, email)`；重复邀请同一邮箱会刷新 token 与有效期。
 
 ### sites
 

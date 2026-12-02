@@ -1,6 +1,7 @@
 package ratelimit
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"sync"
@@ -15,11 +16,12 @@ type entry struct {
 }
 
 type Limiter struct {
-	mu      sync.Mutex
-	entries map[string]entry
-	limit   int
-	window  time.Duration
-	now     func() time.Time
+	mu       sync.Mutex
+	entries  map[string]entry
+	limit    int
+	window   time.Duration
+	now      func() time.Time
+	provider func(ctx context.Context) (int, time.Duration)
 }
 
 func New(limit int, window time.Duration) *Limiter {
@@ -31,7 +33,22 @@ func New(limit int, window time.Duration) *Limiter {
 	}
 }
 
+func NewWithProvider(
+	provider func(ctx context.Context) (int, time.Duration),
+	limit int,
+	window time.Duration,
+) *Limiter {
+	limiter := New(limit, window)
+	limiter.provider = provider
+
+	return limiter
+}
+
 func (l *Limiter) Allow(key string) bool {
+	return l.allow(key, l.limit, l.window)
+}
+
+func (l *Limiter) allow(key string, limit int, window time.Duration) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -39,7 +56,7 @@ func (l *Limiter) Allow(key string) bool {
 
 	if len(l.entries) > 10_000 {
 		for existingKey, existing := range l.entries {
-			if now.Sub(existing.windowStart) > l.window {
+			if now.Sub(existing.windowStart) > window {
 				delete(l.entries, existingKey)
 			}
 		}
@@ -47,12 +64,12 @@ func (l *Limiter) Allow(key string) bool {
 
 	current, found := l.entries[key]
 
-	if !found || now.Sub(current.windowStart) >= l.window {
+	if !found || now.Sub(current.windowStart) >= window {
 		l.entries[key] = entry{windowStart: now, count: 1}
 		return true
 	}
 
-	if current.count >= l.limit {
+	if current.count >= limit {
 		return false
 	}
 
@@ -74,7 +91,17 @@ func (l *Limiter) Middleware(next http.Handler) http.Handler {
 			host = "unknown"
 		}
 
-		if !l.Allow(host) {
+		limit := l.limit
+		window := l.window
+
+		if l.provider != nil {
+			if nextLimit, nextWindow := l.provider(r.Context()); nextLimit > 0 && nextWindow > 0 {
+				limit = nextLimit
+				window = nextWindow
+			}
+		}
+
+		if !l.allow(host, limit, window) {
 			httpx.Error(w, http.StatusTooManyRequests, "RATE_LIMITED", "请求太频繁，请稍后再试。")
 			return
 		}

@@ -164,6 +164,87 @@ func TestEmailVerificationAndPasswordReset(t *testing.T) {
 	}
 }
 
+func TestMembersAndInvitations(t *testing.T) {
+	service := newService(t)
+	ctx := context.Background()
+
+	_, owner, ownerSites, err := service.Register(ctx, "owner@example.com", "dreamsite123", "Owner")
+
+	if err != nil {
+		t.Fatalf("register owner: %v", err)
+	}
+
+	_, member, _, err := service.Register(ctx, "member@example.com", "dreamsite123", "Member")
+
+	if err != nil {
+		t.Fatalf("register member: %v", err)
+	}
+
+	added, _, err := service.InviteMember(ctx, ownerSites[0].Slug, "member@example.com", "editor", owner.ID)
+
+	if err != nil || !added {
+		t.Fatalf("invite existing: %v %v", added, err)
+	}
+
+	members, err := service.ListMembers(ctx, ownerSites[0].Slug)
+
+	if err != nil || len(members) != 2 {
+		t.Fatalf("unexpected members: %+v %v", members, err)
+	}
+
+	if role, found, _ := service.SiteRole(ctx, member.ID, ownerSites[0].Slug); !found || role != "editor" {
+		t.Fatalf("member role not applied: %q %v", role, found)
+	}
+
+	added, token, err := service.InviteMember(ctx, ownerSites[0].Slug, "new@example.com", "viewer", owner.ID)
+
+	if err != nil || added || token == "" {
+		t.Fatalf("invite new: %v %q %v", added, token, err)
+	}
+
+	invitation, found, err := service.Invitation(ctx, token)
+
+	if err != nil || !found || invitation.Email != "new@example.com" || invitation.Role != "viewer" {
+		t.Fatalf("unexpected invitation: %+v %v %v", invitation, found, err)
+	}
+
+	if _, err := service.AcceptInvitation(ctx, token, member.ID); err == nil {
+		t.Fatal("wrong email should not accept invitation")
+	}
+
+	_, newUser, _, err := service.Register(ctx, "new@example.com", "dreamsite123", "New")
+
+	if err != nil {
+		t.Fatalf("register new: %v", err)
+	}
+
+	slug, err := service.AcceptInvitation(ctx, token, newUser.ID)
+
+	if err != nil || slug != ownerSites[0].Slug {
+		t.Fatalf("accept invitation: %q %v", slug, err)
+	}
+
+	if role, found, _ := service.SiteRole(ctx, newUser.ID, ownerSites[0].Slug); !found || role != "viewer" {
+		t.Fatalf("invited role not applied: %q %v", role, found)
+	}
+
+	if err := service.UpdateMemberRole(ctx, ownerSites[0].Slug, member.ID, "viewer"); err != nil {
+		t.Fatalf("update role: %v", err)
+	}
+
+	if err := service.UpdateMemberRole(ctx, ownerSites[0].Slug, owner.ID, "viewer"); err == nil {
+		t.Fatal("owner role should not change")
+	}
+
+	if err := service.RemoveMember(ctx, ownerSites[0].Slug, member.ID); err != nil {
+		t.Fatalf("remove member: %v", err)
+	}
+
+	if err := service.RemoveMember(ctx, ownerSites[0].Slug, owner.ID); err == nil {
+		t.Fatal("owner should not be removed")
+	}
+}
+
 func TestSeedDemoIsIdempotent(t *testing.T) {
 	service := newService(t)
 	ctx := context.Background()

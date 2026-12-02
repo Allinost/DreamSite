@@ -1,5 +1,6 @@
 import { type IdentityConfig, useSite } from '@dreamsite/baseline';
 import { useEffect } from 'react';
+import { publicSiteSuffix } from '../lib/api';
 
 interface IdentityResponse {
   configured: boolean;
@@ -16,7 +17,7 @@ export function IdentityBootstrap() {
   useEffect(() => {
     const controller = new AbortController();
 
-    fetch('/api/v1/site/identity', { signal: controller.signal })
+    fetch(`/api/v1/site/identity${publicSiteSuffix()}`, { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) {
           return null;

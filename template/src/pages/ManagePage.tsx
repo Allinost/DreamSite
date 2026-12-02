@@ -23,6 +23,7 @@ import {
   setCurrentSite,
 } from '../lib/api';
 import { IdentityPanel } from './IdentityPanel';
+import { MembersPanel } from './MembersPanel';
 import { NotificationPanel } from './NotificationPanel';
 import { SystemSettingsPanel } from './SystemSettingsPanel';
 
@@ -349,6 +350,9 @@ export function ManagePage() {
 
   const activeSite =
     session?.sites.find((site) => site.slug === currentSiteSlug) ?? session?.sites[0] ?? null;
+  const role = activeSite?.role ?? (session ? 'viewer' : 'owner');
+  const isOwner = !session || role === 'owner';
+  const canEditContent = !session || role === 'owner' || role === 'editor';
 
   return (
     <PageFrame
@@ -415,348 +419,361 @@ export function ManagePage() {
       ) : null}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(300px,0.8fr)]">
-        <form onSubmit={save} className="ds-surface rounded-[var(--ds-radius-lg)] p-5 sm:p-7">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="ds-display text-lg font-semibold text-[var(--ds-color-text)]">
-              供应商配置
-            </h2>
-            <Badge variant={current?.configured ? 'success' : 'outline'}>
-              {current?.configured ? '已配置' : '未配置'}
-            </Badge>
-          </div>
-
-          <div className="mt-5 space-y-4">
-            {session ? (
-              <div className="rounded-[var(--ds-radius-md)] border border-dashed border-[var(--ds-color-border)] px-3 py-2.5 text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
-                已通过账号登录，无需填写管理令牌。
-                <Link to="/sites" className="ml-1 text-[var(--ds-color-brand)] hover:underline">
-                  切换或新建站点
-                </Link>
-              </div>
-            ) : (
-              <label className="block text-xs text-[var(--ds-color-text-muted)]">
-                管理令牌
-                <input
-                  className={fieldClass}
-                  type="password"
-                  value={token}
-                  onChange={(event) => setToken(event.target.value)}
-                  placeholder="DS_ADMIN_TOKEN"
-                  autoComplete="off"
-                />
-                <span className="mt-1 block text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
-                  开发环境默认 `dev-admin-token`；生产请在服务端设置 `DS_ADMIN_TOKEN`。
-                </span>
-              </label>
-            )}
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="block text-xs text-[var(--ds-color-text-muted)]">
-                供应商
-                <select
-                  className={fieldClass}
-                  value={provider}
-                  onChange={(event) => setProvider(event.target.value)}
-                >
-                  {providers.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="block text-xs text-[var(--ds-color-text-muted)]">
-                模型
-                <input
-                  className={fieldClass}
-                  value={model}
-                  onChange={(event) => setModel(event.target.value)}
-                  placeholder="DeepSeek V4.1Flash"
-                />
-              </label>
+        {isOwner ? (
+          <form onSubmit={save} className="ds-surface rounded-[var(--ds-radius-lg)] p-5 sm:p-7">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="ds-display text-lg font-semibold text-[var(--ds-color-text)]">
+                供应商配置
+              </h2>
+              <Badge variant={current?.configured ? 'success' : 'outline'}>
+                {current?.configured ? '已配置' : '未配置'}
+              </Badge>
             </div>
 
-            <label className="block text-xs text-[var(--ds-color-text-muted)]">
-              供应商地址
-              <input
-                className={fieldClass}
-                value={baseUrl}
-                onChange={(event) => setBaseUrl(event.target.value)}
-                placeholder="http://NewAPI:3000/v1"
-              />
-              <span className="mt-1 block text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
-                1panel-network 内用容器名；本地调试可用 `http://localhost:3000/v1`。
-              </span>
-            </label>
-
-            <label className="block text-xs text-[var(--ds-color-text-muted)]">
-              API Key
-              <input
-                className={fieldClass}
-                type="password"
-                value={apiKey}
-                onChange={(event) => setApiKey(event.target.value)}
-                placeholder={
-                  current?.hasApiKey
-                    ? `已保存（末四位 ${current.apiKeyLast4}），留空保持不变`
-                    : '输入 New API / OpenAI-compatible Key'
-                }
-                autoComplete="new-password"
-              />
-            </label>
-
-            {current?.hasApiKey ? (
-              <label className="inline-flex items-center gap-2 text-[11px] text-[var(--ds-color-text-muted)]">
-                <input
-                  type="checkbox"
-                  checked={clearApiKey}
-                  onChange={(event) => setClearApiKey(event.target.checked)}
-                  className="size-3.5 accent-[var(--ds-color-brand)]"
-                />
-                清除已保存的 API Key
-              </label>
-            ) : null}
-
-            <div className="rounded-[var(--ds-radius-md)] border border-dashed border-[var(--ds-color-border)] p-3">
-              <p className="text-[11px] font-medium text-[var(--ds-color-text)]">API 余量查询</p>
-              <p className="mt-1 text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
-                模型 Key 用于对话；账户总余额需要 New API 的「系统访问令牌 + 用户 ID」，不是 sk-...
-                Key。
-              </p>
-
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div className="mt-5 space-y-4">
+              {session ? (
+                <div className="rounded-[var(--ds-radius-md)] border border-dashed border-[var(--ds-color-border)] px-3 py-2.5 text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
+                  已通过账号登录，无需填写管理令牌。
+                  <Link to="/sites" className="ml-1 text-[var(--ds-color-brand)] hover:underline">
+                    切换或新建站点
+                  </Link>
+                </div>
+              ) : (
                 <label className="block text-xs text-[var(--ds-color-text-muted)]">
-                  查询模式
-                  <select
-                    className={fieldClass}
-                    value={quotaMode}
-                    onChange={(event) => setQuotaMode(event.target.value)}
-                  >
-                    <option value="key">模型 Key 余量</option>
-                    <option value="account">账户总余额</option>
-                  </select>
-                </label>
-                <label className="block text-xs text-[var(--ds-color-text-muted)]">
-                  New API 用户 ID
+                  管理令牌
                   <input
                     className={fieldClass}
-                    value={newApiUserId}
-                    onChange={(event) => setNewApiUserId(event.target.value)}
-                    placeholder="账户模式必填"
+                    type="password"
+                    value={token}
+                    onChange={(event) => setToken(event.target.value)}
+                    placeholder="DS_ADMIN_TOKEN"
+                    autoComplete="off"
+                  />
+                  <span className="mt-1 block text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
+                    开发环境默认 `dev-admin-token`；生产请在服务端设置 `DS_ADMIN_TOKEN`。
+                  </span>
+                </label>
+              )}
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                  供应商
+                  <select
+                    className={fieldClass}
+                    value={provider}
+                    onChange={(event) => setProvider(event.target.value)}
+                  >
+                    {providers.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                  模型
+                  <input
+                    className={fieldClass}
+                    value={model}
+                    onChange={(event) => setModel(event.target.value)}
+                    placeholder="DeepSeek V4.1Flash"
                   />
                 </label>
               </div>
 
-              <label className="mt-3 block text-xs text-[var(--ds-color-text-muted)]">
-                系统访问令牌
+              <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                供应商地址
+                <input
+                  className={fieldClass}
+                  value={baseUrl}
+                  onChange={(event) => setBaseUrl(event.target.value)}
+                  placeholder="http://NewAPI:3000/v1"
+                />
+                <span className="mt-1 block text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
+                  1panel-network 内用容器名；本地调试可用 `http://localhost:3000/v1`。
+                </span>
+              </label>
+
+              <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                API Key
                 <input
                   className={fieldClass}
                   type="password"
-                  value={systemToken}
-                  onChange={(event) => setSystemToken(event.target.value)}
+                  value={apiKey}
+                  onChange={(event) => setApiKey(event.target.value)}
                   placeholder={
-                    current?.hasSystemToken
-                      ? `已保存（末四位 ${current.systemTokenLast4}），留空保持不变`
-                      : '账户模式必填，例如 nap_...'
+                    current?.hasApiKey
+                      ? `已保存（末四位 ${current.apiKeyLast4}），留空保持不变`
+                      : '输入 New API / OpenAI-compatible Key'
                   }
                   autoComplete="new-password"
                 />
               </label>
 
-              {current?.hasSystemToken ? (
-                <label className="mt-2 inline-flex items-center gap-2 text-[11px] text-[var(--ds-color-text-muted)]">
+              {current?.hasApiKey ? (
+                <label className="inline-flex items-center gap-2 text-[11px] text-[var(--ds-color-text-muted)]">
                   <input
                     type="checkbox"
-                    checked={clearSystemToken}
-                    onChange={(event) => setClearSystemToken(event.target.checked)}
+                    checked={clearApiKey}
+                    onChange={(event) => setClearApiKey(event.target.checked)}
                     className="size-3.5 accent-[var(--ds-color-brand)]"
                   />
-                  清除已保存的系统访问令牌
+                  清除已保存的 API Key
                 </label>
               ) : null}
-            </div>
 
-            <div className="rounded-[var(--ds-radius-md)] border border-dashed border-[var(--ds-color-border)] p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[11px] font-medium text-[var(--ds-color-text)]">
-                  OAuth 账号授权
+              <div className="rounded-[var(--ds-radius-md)] border border-dashed border-[var(--ds-color-border)] p-3">
+                <p className="text-[11px] font-medium text-[var(--ds-color-text)]">API 余量查询</p>
+                <p className="mt-1 text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
+                  模型 Key 用于对话；账户总余额需要 New API 的「系统访问令牌 + 用户 ID」，不是
+                  sk-... Key。
                 </p>
-                <Badge variant={current?.oauthConnected ? 'success' : 'outline'}>
-                  {current?.oauthConnected ? '已连接' : '未连接'}
-                </Badge>
-              </div>
-              <p className="mt-1 text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
-                可选。适用于提供标准 OAuth 2.0
-                授权码流程的供应商；访问令牌和刷新令牌都会加密保存，过期后自动刷新。
-              </p>
 
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <label className="block text-xs text-[var(--ds-color-text-muted)]">
-                  授权地址
-                  <input
-                    className={fieldClass}
-                    value={oauthAuthorizeUrl}
-                    onChange={(event) => setOauthAuthorizeUrl(event.target.value)}
-                    placeholder="https://provider.example/oauth/authorize"
-                  />
-                </label>
-                <label className="block text-xs text-[var(--ds-color-text-muted)]">
-                  令牌地址
-                  <input
-                    className={fieldClass}
-                    value={oauthTokenUrl}
-                    onChange={(event) => setOauthTokenUrl(event.target.value)}
-                    placeholder="https://provider.example/oauth/token"
-                  />
-                </label>
-                <label className="block text-xs text-[var(--ds-color-text-muted)]">
-                  Client ID
-                  <input
-                    className={fieldClass}
-                    value={oauthClientId}
-                    onChange={(event) => setOauthClientId(event.target.value)}
-                    placeholder="OAuth Client ID"
-                  />
-                </label>
-                <label className="block text-xs text-[var(--ds-color-text-muted)]">
-                  Client Secret
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                    查询模式
+                    <select
+                      className={fieldClass}
+                      value={quotaMode}
+                      onChange={(event) => setQuotaMode(event.target.value)}
+                    >
+                      <option value="key">模型 Key 余量</option>
+                      <option value="account">账户总余额</option>
+                    </select>
+                  </label>
+                  <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                    New API 用户 ID
+                    <input
+                      className={fieldClass}
+                      value={newApiUserId}
+                      onChange={(event) => setNewApiUserId(event.target.value)}
+                      placeholder="账户模式必填"
+                    />
+                  </label>
+                </div>
+
+                <label className="mt-3 block text-xs text-[var(--ds-color-text-muted)]">
+                  系统访问令牌
                   <input
                     className={fieldClass}
                     type="password"
-                    value={oauthClientSecret}
-                    onChange={(event) => setOauthClientSecret(event.target.value)}
+                    value={systemToken}
+                    onChange={(event) => setSystemToken(event.target.value)}
                     placeholder={
-                      current?.hasOAuthClientSecret
-                        ? `已保存（末四位 ${current.oauthClientSecretLast4}），留空保持不变`
-                        : 'OAuth Client Secret'
+                      current?.hasSystemToken
+                        ? `已保存（末四位 ${current.systemTokenLast4}），留空保持不变`
+                        : '账户模式必填，例如 nap_...'
                     }
                     autoComplete="new-password"
                   />
                 </label>
-                <label className="block text-xs text-[var(--ds-color-text-muted)]">
-                  Scopes
-                  <input
-                    className={fieldClass}
-                    value={oauthScopes}
-                    onChange={(event) => setOauthScopes(event.target.value)}
-                    placeholder="例如 openid profile"
-                  />
-                </label>
-                <label className="block text-xs text-[var(--ds-color-text-muted)]">
-                  回调地址
-                  <input
-                    className={fieldClass}
-                    value={oauthRedirectUrl}
-                    onChange={(event) => setOauthRedirectUrl(event.target.value)}
-                    placeholder="http://localhost:8080/api/v1/oauth/callback"
-                  />
-                </label>
+
+                {current?.hasSystemToken ? (
+                  <label className="mt-2 inline-flex items-center gap-2 text-[11px] text-[var(--ds-color-text-muted)]">
+                    <input
+                      type="checkbox"
+                      checked={clearSystemToken}
+                      onChange={(event) => setClearSystemToken(event.target.checked)}
+                      className="size-3.5 accent-[var(--ds-color-brand)]"
+                    />
+                    清除已保存的系统访问令牌
+                  </label>
+                ) : null}
               </div>
 
-              {current?.hasOAuthClientSecret ? (
-                <label className="mt-2 inline-flex items-center gap-2 text-[11px] text-[var(--ds-color-text-muted)]">
-                  <input
-                    type="checkbox"
-                    checked={clearOAuthClientSecret}
-                    onChange={(event) => setClearOAuthClientSecret(event.target.checked)}
-                    className="size-3.5 accent-[var(--ds-color-brand)]"
-                  />
-                  清除已保存的 Client Secret
-                </label>
-              ) : null}
-
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={startOAuth}
-                  disabled={oauthLoading || loading !== null}
-                >
-                  {oauthLoading ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <ShieldCheck className="size-4" />
-                  )}
-                  开始 OAuth 授权
-                </Button>
-                <span className="text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
-                  先保存上面的授权配置，再点击授权。
-                </span>
-              </div>
-
-              {current?.oauthExpiresAt ? (
-                <p className="mt-2 text-[10px] text-[var(--ds-color-text-muted)]">
-                  访问令牌到期：
-                  {new Intl.DateTimeFormat('zh-CN', {
-                    dateStyle: 'short',
-                    timeStyle: 'short',
-                  }).format(new Date(current.oauthExpiresAt))}
+              <div className="rounded-[var(--ds-radius-md)] border border-dashed border-[var(--ds-color-border)] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] font-medium text-[var(--ds-color-text)]">
+                    OAuth 账号授权
+                  </p>
+                  <Badge variant={current?.oauthConnected ? 'success' : 'outline'}>
+                    {current?.oauthConnected ? '已连接' : '未连接'}
+                  </Badge>
+                </div>
+                <p className="mt-1 text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
+                  可选。适用于提供标准 OAuth 2.0
+                  授权码流程的供应商；访问令牌和刷新令牌都会加密保存，过期后自动刷新。
                 </p>
-              ) : null}
-            </div>
-          </div>
 
-          {status ? (
-            <div
-              className={cn(
-                'mt-5 flex items-start gap-2 rounded-[var(--ds-radius-md)] border px-3 py-2.5 text-[11px] leading-5',
-                status.tone === 'success' &&
-                  'border-[var(--ds-color-success)]/30 text-[var(--ds-color-success)]',
-                status.tone === 'error' &&
-                  'border-[var(--ds-color-danger)]/30 text-[var(--ds-color-danger)]',
-                status.tone === 'info' &&
-                  'border-[var(--ds-color-border)] text-[var(--ds-color-text-muted)]',
-              )}
-            >
-              {status.tone === 'success' ? (
-                <CheckCircle2 className="mt-0.5 size-3.5 shrink-0" />
-              ) : status.tone === 'error' ? (
-                <XCircle className="mt-0.5 size-3.5 shrink-0" />
-              ) : (
-                <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
-              )}
-              {status.text}
-            </div>
-          ) : null}
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                    授权地址
+                    <input
+                      className={fieldClass}
+                      value={oauthAuthorizeUrl}
+                      onChange={(event) => setOauthAuthorizeUrl(event.target.value)}
+                      placeholder="https://provider.example/oauth/authorize"
+                    />
+                  </label>
+                  <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                    令牌地址
+                    <input
+                      className={fieldClass}
+                      value={oauthTokenUrl}
+                      onChange={(event) => setOauthTokenUrl(event.target.value)}
+                      placeholder="https://provider.example/oauth/token"
+                    />
+                  </label>
+                  <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                    Client ID
+                    <input
+                      className={fieldClass}
+                      value={oauthClientId}
+                      onChange={(event) => setOauthClientId(event.target.value)}
+                      placeholder="OAuth Client ID"
+                    />
+                  </label>
+                  <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                    Client Secret
+                    <input
+                      className={fieldClass}
+                      type="password"
+                      value={oauthClientSecret}
+                      onChange={(event) => setOauthClientSecret(event.target.value)}
+                      placeholder={
+                        current?.hasOAuthClientSecret
+                          ? `已保存（末四位 ${current.oauthClientSecretLast4}），留空保持不变`
+                          : 'OAuth Client Secret'
+                      }
+                      autoComplete="new-password"
+                    />
+                  </label>
+                  <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                    Scopes
+                    <input
+                      className={fieldClass}
+                      value={oauthScopes}
+                      onChange={(event) => setOauthScopes(event.target.value)}
+                      placeholder="例如 openid profile"
+                    />
+                  </label>
+                  <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                    回调地址
+                    <input
+                      className={fieldClass}
+                      value={oauthRedirectUrl}
+                      onChange={(event) => setOauthRedirectUrl(event.target.value)}
+                      placeholder="http://localhost:8080/api/v1/oauth/callback"
+                    />
+                  </label>
+                </div>
 
-          <div className="mt-6 flex flex-wrap gap-2 border-t border-[var(--ds-color-border)] pt-5">
-            <Button type="submit" disabled={loading !== null}>
-              {loading === 'save' ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Save className="size-4" />
-              )}
-              保存配置
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={testConnection}
-              disabled={loading !== null}
-            >
-              {loading === 'test' ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <PlugZap className="size-4" />
-              )}
-              测试连接
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={loadSettings}
-              disabled={loading !== null}
-            >
-              {loading === 'load' ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <RefreshCw className="size-4" />
-              )}
-              重新读取
-            </Button>
+                {current?.hasOAuthClientSecret ? (
+                  <label className="mt-2 inline-flex items-center gap-2 text-[11px] text-[var(--ds-color-text-muted)]">
+                    <input
+                      type="checkbox"
+                      checked={clearOAuthClientSecret}
+                      onChange={(event) => setClearOAuthClientSecret(event.target.checked)}
+                      className="size-3.5 accent-[var(--ds-color-brand)]"
+                    />
+                    清除已保存的 Client Secret
+                  </label>
+                ) : null}
+
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={startOAuth}
+                    disabled={oauthLoading || loading !== null}
+                  >
+                    {oauthLoading ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="size-4" />
+                    )}
+                    开始 OAuth 授权
+                  </Button>
+                  <span className="text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
+                    先保存上面的授权配置，再点击授权。
+                  </span>
+                </div>
+
+                {current?.oauthExpiresAt ? (
+                  <p className="mt-2 text-[10px] text-[var(--ds-color-text-muted)]">
+                    访问令牌到期：
+                    {new Intl.DateTimeFormat('zh-CN', {
+                      dateStyle: 'short',
+                      timeStyle: 'short',
+                    }).format(new Date(current.oauthExpiresAt))}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            {status ? (
+              <div
+                className={cn(
+                  'mt-5 flex items-start gap-2 rounded-[var(--ds-radius-md)] border px-3 py-2.5 text-[11px] leading-5',
+                  status.tone === 'success' &&
+                    'border-[var(--ds-color-success)]/30 text-[var(--ds-color-success)]',
+                  status.tone === 'error' &&
+                    'border-[var(--ds-color-danger)]/30 text-[var(--ds-color-danger)]',
+                  status.tone === 'info' &&
+                    'border-[var(--ds-color-border)] text-[var(--ds-color-text-muted)]',
+                )}
+              >
+                {status.tone === 'success' ? (
+                  <CheckCircle2 className="mt-0.5 size-3.5 shrink-0" />
+                ) : status.tone === 'error' ? (
+                  <XCircle className="mt-0.5 size-3.5 shrink-0" />
+                ) : (
+                  <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
+                )}
+                {status.text}
+              </div>
+            ) : null}
+
+            <div className="mt-6 flex flex-wrap gap-2 border-t border-[var(--ds-color-border)] pt-5">
+              <Button type="submit" disabled={loading !== null}>
+                {loading === 'save' ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Save className="size-4" />
+                )}
+                保存配置
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={testConnection}
+                disabled={loading !== null}
+              >
+                {loading === 'test' ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <PlugZap className="size-4" />
+                )}
+                测试连接
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={loadSettings}
+                disabled={loading !== null}
+              >
+                {loading === 'load' ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="size-4" />
+                )}
+                重新读取
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <div className="ds-surface rounded-[var(--ds-radius-lg)] p-5 sm:p-7">
+            <h2 className="ds-display text-lg font-semibold text-[var(--ds-color-text)]">
+              只读或受限角色
+            </h2>
+            <p className="mt-2 text-[11px] leading-6 text-[var(--ds-color-text-muted)]">
+              当前角色是 <span className="font-mono text-[var(--ds-color-text)]">{role}</span>。 AI
+              供应商、余量、通知和 OAuth 配置仅站点 owner 可编辑
+              {canEditContent ? '；身份与布局仍可编辑。' : '。'}
+            </p>
           </div>
-        </form>
+        )}
 
         <div className="space-y-4">
           <div className="ds-surface rounded-[var(--ds-radius-lg)] p-5">
@@ -850,8 +867,9 @@ export function ManagePage() {
         </div>
       </div>
 
-      <NotificationPanel />
-      <IdentityPanel />
+      {isOwner ? <NotificationPanel /> : null}
+      {canEditContent ? <IdentityPanel /> : null}
+      {isOwner ? <MembersPanel siteSlug={currentSiteSlug} /> : null}
       <SystemSettingsPanel />
     </PageFrame>
   );

@@ -35,6 +35,9 @@ const ResetPasswordPage = lazy(() =>
 const VerifyEmailPage = lazy(() =>
   import('./pages/AccountFlowPages').then((module) => ({ default: module.VerifyEmailPage })),
 );
+const InvitePage = lazy(() =>
+  import('./pages/InvitePage').then((module) => ({ default: module.InvitePage })),
+);
 
 function RouteFallback() {
   return (
@@ -68,6 +71,7 @@ createRoot(root).render(
         { path: '/forgot-password', element: withFallback(<ForgotPasswordPage />) },
         { path: '/reset-password', element: withFallback(<ResetPasswordPage />) },
         { path: '/verify-email', element: withFallback(<VerifyEmailPage />) },
+        { path: '/invite', element: withFallback(<InvitePage />) },
         { path: '/modules', element: withFallback(<ModulesPage />) },
         { path: '/themes', element: withFallback(<ThemesPage />) },
         { path: '/start', element: withFallback(<StartPage />) },

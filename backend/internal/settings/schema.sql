@@ -67,6 +67,8 @@ CREATE TABLE IF NOT EXISTS platform_settings (
     google_enabled boolean NOT NULL DEFAULT false,
     google_client_id text NOT NULL DEFAULT '',
     google_client_secret_encrypted text NOT NULL DEFAULT '',
+    auth_rate_limit integer NOT NULL DEFAULT 20,
+    auth_rate_window_seconds integer NOT NULL DEFAULT 60,
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -76,6 +78,8 @@ ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS github_client_secret_encr
 ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS google_enabled boolean NOT NULL DEFAULT false;
 ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS google_client_id text NOT NULL DEFAULT '';
 ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS google_client_secret_encrypted text NOT NULL DEFAULT '';
+ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS auth_rate_limit integer NOT NULL DEFAULT 20;
+ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS auth_rate_window_seconds integer NOT NULL DEFAULT 60;
 
 CREATE TABLE IF NOT EXISTS sites (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -91,6 +95,19 @@ CREATE TABLE IF NOT EXISTS site_members (
     role text NOT NULL DEFAULT 'owner' CHECK (role IN ('owner', 'editor', 'viewer')),
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (site_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS site_invitations (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    site_id uuid NOT NULL REFERENCES sites (id) ON DELETE CASCADE,
+    email text NOT NULL,
+    role text NOT NULL DEFAULT 'editor' CHECK (role IN ('editor', 'viewer')),
+    token_hash text UNIQUE NOT NULL,
+    invited_by uuid REFERENCES users (id) ON DELETE SET NULL,
+    expires_at timestamptz NOT NULL,
+    accepted_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (site_id, email)
 );
 
 CREATE TABLE IF NOT EXISTS ai_bindings (

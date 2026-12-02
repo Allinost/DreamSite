@@ -21,6 +21,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { apiFetch, publicSiteSuffix } from '../lib/api';
 
 const STORAGE_KEY = 'dreamsite.template.homeLayout.v2';
 const sizes: Array<{ value: ModuleSize; label: string }> = [
@@ -169,7 +170,7 @@ export function TemplateHomePage() {
   useEffect(() => {
     let cancelled = false;
 
-    fetch('/api/v1/site/layout')
+    fetch(`/api/v1/site/layout${publicSiteSuffix()}`)
       .then(async (response) => {
         if (!response.ok) {
           return null;
@@ -257,33 +258,26 @@ export function TemplateHomePage() {
   }
 
   async function saveToOrder() {
-    const token = sessionStorage.getItem('dreamsite.adminToken');
-
-    if (!token) {
-      setPersistStatus('没有找到管理令牌；布局已保存在当前浏览器，登录 /manage 后再保存到订单。');
-      return;
-    }
-
     setSaving(true);
     setPersistStatus(null);
 
     try {
-      const response = await fetch('/api/v1/admin/layout', {
+      const response = await apiFetch('/api/v1/admin/layout', {
         method: 'PUT',
-        headers: {
-          'content-type': 'application/json',
-          'X-Admin-Token': token,
-        },
         body: JSON.stringify({ tiles }),
       });
 
       if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+          throw new Error('没有保存权限');
+        }
+
         throw new Error(`HTTP ${response.status}`);
       }
 
       setPersistStatus('已保存到订单布局，其他设备访问同一站点也会看到。');
     } catch {
-      setPersistStatus('保存到订单失败；本地布局仍然保留，可以稍后重试。');
+      setPersistStatus('保存到订单失败；本地布局仍然保留。请先登录并确认当前站点角色。');
     } finally {
       setSaving(false);
     }

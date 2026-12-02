@@ -17,7 +17,7 @@ func newLayoutHandler(t *testing.T) *admin.Handler {
 
 	service := layout.NewService(layout.NewMemoryStore())
 
-	return admin.NewHandler(nil, nil, service, nil, nil, nil, nil, admin.Config{SiteSlug: "rabbit-house"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return admin.NewHandler(nil, nil, service, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "rabbit-house"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 
 func TestAdminLayoutPutAndGet(t *testing.T) {
@@ -62,7 +62,7 @@ func TestAdminLayoutPutAndGet(t *testing.T) {
 }
 
 func TestAdminLayoutDisabled(t *testing.T) {
-	handler := admin.NewHandler(nil, nil, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "rabbit-house"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := admin.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, admin.Config{SiteSlug: "rabbit-house"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/admin/layout", nil)
 	recorder := httptest.NewRecorder()
 

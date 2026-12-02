@@ -57,6 +57,8 @@ func (s *Service) Public(ctx context.Context) (Public, bool, error) {
 		GoogleEnabled:            stored.GoogleEnabled,
 		GoogleClientID:           stored.GoogleClientID,
 		HasGoogleSecret:          stored.GoogleClientSecretEncrypted != "",
+		AuthRateLimit:            defaultRateLimit(stored.AuthRateLimit),
+		AuthRateWindowSeconds:    defaultRateWindow(stored.AuthRateWindowSeconds),
 		UpdatedAt:                stored.UpdatedAt,
 	}, true, nil
 }
@@ -130,6 +132,8 @@ func (s *Service) Save(ctx context.Context, input SaveInput) (Public, error) {
 		GoogleEnabled:               input.GoogleEnabled,
 		GoogleClientID:              strings.TrimSpace(input.GoogleClientID),
 		GoogleClientSecretEncrypted: googleSecret,
+		AuthRateLimit:               defaultRateLimit(input.AuthRateLimit),
+		AuthRateWindowSeconds:       defaultRateWindow(input.AuthRateWindowSeconds),
 		UpdatedAt:                   s.now().UTC(),
 	}
 
@@ -166,6 +170,16 @@ func (s *Service) SMTP(ctx context.Context) (SMTPConfig, error) {
 		Password: password,
 		From:     strings.TrimSpace(stored.SMTPFrom),
 	}, nil
+}
+
+func (s *Service) AuthRateLimit(ctx context.Context) (int, time.Duration) {
+	stored, found, err := s.store.Load(ctx)
+
+	if err != nil || !found {
+		return 20, time.Minute
+	}
+
+	return defaultRateLimit(stored.AuthRateLimit), time.Duration(defaultRateWindow(stored.AuthRateWindowSeconds)) * time.Second
 }
 
 func (s *Service) EnabledOAuthProviders(ctx context.Context) ([]PublicOAuthProvider, error) {
@@ -333,4 +347,28 @@ func firstNonEmpty(value string, fallback string) string {
 	}
 
 	return fallback
+}
+
+func defaultRateLimit(value int) int {
+	if value < 1 {
+		return 20
+	}
+
+	if value > 1000 {
+		return 1000
+	}
+
+	return value
+}
+
+func defaultRateWindow(value int) int {
+	if value < 10 {
+		return 60
+	}
+
+	if value > 3600 {
+		return 3600
+	}
+
+	return value
 }
