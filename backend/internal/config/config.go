@@ -53,7 +53,7 @@ func Load() Config {
 	return Config{
 		Addr:           env("DS_ADDR", ":8080"),
 		Env:            envName,
-		SiteSlug:       env("DS_SITE_SLUG", "hikari-demo"),
+		SiteSlug:       env("DS_SITE_SLUG", "wang-palace-demo"),
 		AllowedOrigins: split(env("DS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")),
 		SecretKey:      env("DS_SECRET_KEY", ""),
 		AdminToken:     adminToken,

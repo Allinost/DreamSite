@@ -1,0 +1,155 @@
+export interface AuthUser {
+  id: string;
+  email: string;
+  displayName: string;
+  createdAt: string;
+}
+
+export interface AuthSite {
+  id: string;
+  slug: string;
+  name: string;
+  role: string;
+  createdAt: string;
+}
+
+export interface AuthSession {
+  authenticated: boolean;
+  user: AuthUser;
+  sites: AuthSite[];
+}
+
+const SITE_KEY = 'dreamsite.siteSlug';
+const ADMIN_TOKEN_KEY = 'dreamsite.adminToken';
+
+export function getCurrentSite(): string {
+  if (typeof window === 'undefined') {
+    return '';
+  }
+
+  return localStorage.getItem(SITE_KEY) ?? '';
+}
+
+export function setCurrentSite(slug: string) {
+  localStorage.setItem(SITE_KEY, slug);
+}
+
+export function clearCurrentSite() {
+  localStorage.removeItem(SITE_KEY);
+}
+
+export function getAdminToken(): string {
+  if (typeof window === 'undefined') {
+    return '';
+  }
+
+  return sessionStorage.getItem(ADMIN_TOKEN_KEY) ?? '';
+}
+
+export function setAdminToken(token: string) {
+  sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+}
+
+export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  const headers = new Headers(init?.headers);
+  const site = getCurrentSite();
+  const token = getAdminToken();
+
+  if (init?.body && !headers.has('content-type')) {
+    headers.set('content-type', 'application/json');
+  }
+
+  if (site) {
+    headers.set('X-DS-Site', site);
+  }
+
+  if (token) {
+    headers.set('X-Admin-Token', token);
+  }
+
+  return fetch(path, {
+    ...init,
+    headers,
+    credentials: 'include',
+  });
+}
+
+export async function readApiError(response: Response): Promise<string> {
+  try {
+    const data = (await response.json()) as { error?: { message?: string }; message?: string };
+    return data.error?.message ?? data.message ?? `HTTP ${response.status}`;
+  } catch {
+    return `HTTP ${response.status}`;
+  }
+}
+
+export async function fetchSession(): Promise<AuthSession | null> {
+  try {
+    const response = await apiFetch('/api/v1/auth/session');
+
+    if (!response.ok) {
+      return null;
+    }
+
+    const data = (await response.json()) as AuthSession;
+
+    return data.authenticated ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function login(email: string, password: string): Promise<AuthSession> {
+  const response = await apiFetch('/api/v1/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  });
+
+  if (!response.ok) {
+    throw new Error(await readApiError(response));
+  }
+
+  return (await response.json()) as AuthSession;
+}
+
+export async function register(
+  email: string,
+  password: string,
+  displayName: string,
+): Promise<AuthSession> {
+  const response = await apiFetch('/api/v1/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ email, password, displayName }),
+  });
+
+  if (!response.ok) {
+    throw new Error(await readApiError(response));
+  }
+
+  return (await response.json()) as AuthSession;
+}
+
+export async function logout(): Promise<void> {
+  await apiFetch('/api/v1/auth/logout', { method: 'POST' });
+  clearCurrentSite();
+}
+
+export async function createSite(
+  name: string,
+  slug: string,
+): Promise<{ site: AuthSite; sites: AuthSite[] }> {
+  const response = await apiFetch('/api/v1/me/sites', {
+    method: 'POST',
+    body: JSON.stringify({ name, slug }),
+  });
+
+  if (!response.ok) {
+    throw new Error(await readApiError(response));
+  }
+
+  return (await response.json()) as { site: AuthSite; sites: AuthSite[] };
+}
+
+export function firstSiteSlug(session: AuthSession): string {
+  return session.sites[0]?.slug ?? '';
+}

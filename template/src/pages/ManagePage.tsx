@@ -11,6 +11,16 @@ import {
   XCircle,
 } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  type AuthSession,
+  apiFetch,
+  fetchSession,
+  firstSiteSlug,
+  getCurrentSite,
+  setAdminToken,
+  setCurrentSite,
+} from '../lib/api';
 import { IdentityPanel } from './IdentityPanel';
 import { NotificationPanel } from './NotificationPanel';
 
@@ -120,30 +130,23 @@ export function ManagePage() {
   const [status, setStatus] = useState<Status>(null);
   const [loading, setLoading] = useState<'load' | 'save' | 'test' | null>(null);
   const [testResult, setTestResult] = useState<TestResponse | null>(null);
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [sessionLoading, setSessionLoading] = useState(true);
+  const [currentSiteSlug, setCurrentSiteSlug] = useState(getCurrentSite());
 
-  const request = useCallback(
-    async (path: string, init?: RequestInit) => {
-      const response = await fetch(`${API_BASE}${path}`, {
-        ...init,
-        headers: {
-          'content-type': 'application/json',
-          'X-Admin-Token': token,
-          ...init?.headers,
-        },
-      });
+  const request = useCallback(async (path: string, init?: RequestInit) => {
+    const response = await apiFetch(`${API_BASE}${path}`, init);
 
-      if (!response.ok) {
-        throw new Error(await readError(response));
-      }
+    if (!response.ok) {
+      throw new Error(await readError(response));
+    }
 
-      return (await response.json()) as unknown;
-    },
-    [token],
-  );
+    return (await response.json()) as unknown;
+  }, []);
 
   const loadSettings = useCallback(async () => {
-    if (!token.trim()) {
-      setStatus({ tone: 'info', text: '先填写管理令牌，再读取配置。' });
+    if (!token.trim() && !session) {
+      setStatus({ tone: 'info', text: '请先登录，或填写管理令牌。' });
       return;
     }
 
@@ -151,7 +154,10 @@ export function ManagePage() {
     setStatus(null);
 
     try {
-      sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+      if (token.trim()) {
+        setAdminToken(token);
+      }
+
       const data = (await request('/api/v1/admin/ai-settings')) as SettingsResponse;
       setCurrent(data);
 
@@ -177,12 +183,45 @@ export function ManagePage() {
     } finally {
       setLoading(null);
     }
-  }, [request, token]);
+  }, [request, session, token]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: load once with the initial admin token
   useEffect(() => {
-    void loadSettings();
+    let cancelled = false;
+
+    void fetchSession().then((data) => {
+      if (cancelled) {
+        return;
+      }
+
+      setSession(data);
+
+      if (data) {
+        setToken('');
+        sessionStorage.removeItem('dreamsite.adminToken');
+
+        const stored = getCurrentSite();
+        const slug =
+          stored && data.sites.some((site) => site.slug === stored) ? stored : firstSiteSlug(data);
+
+        if (slug) {
+          setCurrentSite(slug);
+          setCurrentSiteSlug(slug);
+        }
+      }
+
+      setSessionLoading(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  useEffect(() => {
+    if (!sessionLoading) {
+      void loadSettings();
+    }
+  }, [loadSettings, sessionLoading]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -191,7 +230,9 @@ export function ManagePage() {
     setTestResult(null);
 
     try {
-      sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+      if (token.trim()) {
+        setAdminToken(token);
+      }
       const data = (await request('/api/v1/admin/ai-settings', {
         method: 'PUT',
         body: JSON.stringify({
@@ -235,7 +276,9 @@ export function ManagePage() {
     setTestResult(null);
 
     try {
-      sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+      if (token.trim()) {
+        setAdminToken(token);
+      }
       const data = (await request('/api/v1/admin/ai-settings/test', {
         method: 'POST',
         body: JSON.stringify({
@@ -266,7 +309,9 @@ export function ManagePage() {
     setStatus(null);
 
     try {
-      sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+      if (token.trim()) {
+        setAdminToken(token);
+      }
       const data = (await request('/api/v1/admin/oauth/start', {
         method: 'POST',
       })) as { authorizeUrl?: string };
@@ -281,6 +326,9 @@ export function ManagePage() {
       setOauthLoading(false);
     }
   }
+
+  const activeSite =
+    session?.sites.find((site) => site.slug === currentSiteSlug) ?? session?.sites[0] ?? null;
 
   return (
     <PageFrame
@@ -309,6 +357,26 @@ export function ManagePage() {
         </div>
       ) : null}
 
+      {session ? (
+        <div className="ds-surface mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[var(--ds-radius-lg)] px-4 py-3 text-[11px]">
+          <span className="inline-flex items-center gap-2 text-[var(--ds-color-text-muted)]">
+            <ShieldCheck className="size-3.5 text-[var(--ds-color-success)]" />
+            已登录：{session.user.email}
+            {activeSite ? (
+              <span className="text-[var(--ds-color-text)]">
+                · 当前站点：{activeSite.name}（/{activeSite.slug}）
+              </span>
+            ) : null}
+          </span>
+          <Link
+            to="/sites"
+            className="rounded-[var(--ds-radius-pill)] border border-[var(--ds-color-border)] px-3 py-1.5 text-[10px] text-[var(--ds-color-text)] transition hover:border-[var(--ds-color-brand)]"
+          >
+            切换站点 / 新建站点
+          </Link>
+        </div>
+      ) : null}
+
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(300px,0.8fr)]">
         <form onSubmit={save} className="ds-surface rounded-[var(--ds-radius-lg)] p-5 sm:p-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -321,20 +389,29 @@ export function ManagePage() {
           </div>
 
           <div className="mt-5 space-y-4">
-            <label className="block text-xs text-[var(--ds-color-text-muted)]">
-              管理令牌
-              <input
-                className={fieldClass}
-                type="password"
-                value={token}
-                onChange={(event) => setToken(event.target.value)}
-                placeholder="DS_ADMIN_TOKEN"
-                autoComplete="off"
-              />
-              <span className="mt-1 block text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
-                开发环境默认 `dev-admin-token`；生产请在服务端设置 `DS_ADMIN_TOKEN`。
-              </span>
-            </label>
+            {session ? (
+              <div className="rounded-[var(--ds-radius-md)] border border-dashed border-[var(--ds-color-border)] px-3 py-2.5 text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
+                已通过账号登录，无需填写管理令牌。
+                <Link to="/sites" className="ml-1 text-[var(--ds-color-brand)] hover:underline">
+                  切换或新建站点
+                </Link>
+              </div>
+            ) : (
+              <label className="block text-xs text-[var(--ds-color-text-muted)]">
+                管理令牌
+                <input
+                  className={fieldClass}
+                  type="password"
+                  value={token}
+                  onChange={(event) => setToken(event.target.value)}
+                  placeholder="DS_ADMIN_TOKEN"
+                  autoComplete="off"
+                />
+                <span className="mt-1 block text-[10px] leading-5 text-[var(--ds-color-text-muted)]">
+                  开发环境默认 `dev-admin-token`；生产请在服务端设置 `DS_ADMIN_TOKEN`。
+                </span>
+              </label>
+            )}
 
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block text-xs text-[var(--ds-color-text-muted)]">
@@ -736,8 +813,8 @@ export function ManagePage() {
         </div>
       </div>
 
-      <NotificationPanel token={token} />
-      <IdentityPanel token={token} />
+      <NotificationPanel />
+      <IdentityPanel />
     </PageFrame>
   );
 }

@@ -20,6 +20,12 @@ const StartPage = lazy(() =>
 const ThemesPage = lazy(() =>
   import('./pages/ThemesPage').then((module) => ({ default: module.ThemesPage })),
 );
+const AuthPage = lazy(() =>
+  import('./pages/AuthPage').then((module) => ({ default: module.AuthPage })),
+);
+const SitesPage = lazy(() =>
+  import('./pages/SitesPage').then((module) => ({ default: module.SitesPage })),
+);
 
 function RouteFallback() {
   return (
@@ -47,6 +53,9 @@ createRoot(root).render(
       home={<TemplateHomePage />}
       bootstrap={<IdentityBootstrap />}
       extraRoutes={[
+        { path: '/login', element: withFallback(<AuthPage mode="login" />) },
+        { path: '/register', element: withFallback(<AuthPage mode="register" />) },
+        { path: '/sites', element: withFallback(<SitesPage />) },
         { path: '/modules', element: withFallback(<ModulesPage />) },
         { path: '/themes', element: withFallback(<ThemesPage />) },
         { path: '/start', element: withFallback(<StartPage />) },

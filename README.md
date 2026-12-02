@@ -13,7 +13,7 @@ npm run api        # Go API：http://localhost:8080（可选）
 npm run check      # typecheck + lint + test + Go test + build
 ```
 
-管理入口：`http://localhost:5173/manage`。开发环境默认管理令牌 `dev-admin-token`；生产用 `DS_ADMIN_TOKEN`。未配置 `DATABASE_URL` 时配置存内存，重启丢失；配置后写入 PostgreSQL。
+管理入口：`http://localhost:5173/manage`。开发环境会自动创建演示账号 `demo@dreamsite.local` / `dreamsite123`，包含「汪汪狗狗屋」「草莓花园」两个站点；也可以直接注册新账号。生产用 `DS_ADMIN_TOKEN` 作为平台应急通道，普通用户走账号会话。未配置 `DATABASE_URL` 时配置与账号存内存，重启丢失；配置后写入 PostgreSQL。
 
 演示站默认使用前端 mock 对话，不启动 Go API 也能完整浏览。需要真实 SSE 链路时，把 `template/src/site.config.ts` 中 chat 模块的 `transport` 改为 `http`。
 
@@ -70,6 +70,7 @@ Phase 0 骨架已可运行：
 - 余量历史：原始采样保留 30 天，按天聚合长期趋势，后台定期清理。
 - 低余额通知：`/manage` 配置阈值、冷却、Webhook（通用/企业微信/钉钉）与邮件；余量查询成功后自动发送。
 - AI OAuth：支持标准 OAuth 2.0 授权码流程，access/refresh token 加密保存并自动刷新；New API 无标准 OAuth 时仍用 API Key。
+- 账号与多站点：邮箱密码注册/登录、HttpOnly Cookie 会话、`/sites` 站点列表与新建、`X-DS-Site` 切换、`site_members` owner 权限；演示账号 `demo@dreamsite.local` / `dreamsite123`。
 - 订单身份配置：`identity.json` 管理使用者 / 角色 / 欢迎语，template 与订单共用。
 - 首页网格布局编辑：调整模块顺序、显示大小、隐藏/恢复；登录管理令牌后可保存到订单 `site_layout`，否则保存在浏览器。
 - 订单 CLI：新建、校验、列表检查；示例订单 `DS-20261201-0001`。
@@ -81,9 +82,9 @@ Phase 0 骨架已可运行：
 - 前端代码分割：管理、主题、模块、下单页按路由懒加载，React / 图标 / Markdown 拆分为独立 chunk。
 - 视觉检查脚本：桌面 / 平板 / 移动截图与横向溢出检测。
 - 测试：Vitest（配置/模块注册表）+ Go httptest（健康检查/站点/SSE/CORS/余量/通知/OAuth）。
-- 用户登录与多站点切换：设计稿已完成，见 [docs/10-user-auth-design.md](docs/10-user-auth-design.md)。
+- 用户登录与多站点切换：MVP 已实现，设计稿见 [docs/10-user-auth-design.md](docs/10-user-auth-design.md)。
 
-尚未实现：用户登录、多站点切换、RSS 抓取、订单构建/部署、素材流水线、ComfyUI/TTS 接入。详见 [docs/08-implementation.md](docs/08-implementation.md)。
+尚未实现：邮箱验证、找回密码、OAuth 登录、邀请成员、RSS 抓取、订单构建/部署、素材流水线、ComfyUI/TTS 接入。详见 [docs/08-implementation.md](docs/08-implementation.md)。
 
 ## 订单
 

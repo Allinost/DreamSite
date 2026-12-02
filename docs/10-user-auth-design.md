@@ -1,7 +1,7 @@
 # 10 · 用户登录与多站点切换设计
 
-> 状态：设计稿，尚未实现。当前管理入口仍使用 `DS_ADMIN_TOKEN`，只适合单站点/内网运营。
-> 目标：让一个用户可以拥有多个 DreamSite 站点，并在同一账号下安全切换、管理各自的身份、布局、AI 绑定与通知配置。
+> 状态：MVP 已实现账号密码登录、HttpOnly Cookie 会话、站点列表/新建与 `X-DS-Site` 切换；邮箱验证、找回密码、OAuth 登录、邀请成员仍按本文后续阶段推进。
+> 当前实现：`backend/internal/auth`、`/api/v1/auth/*`、`/api/v1/me/sites`、`/login`、`/register`、`/sites`。
 
 ## 1. 范围
 

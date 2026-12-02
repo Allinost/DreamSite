@@ -1,10 +1,7 @@
 import { Badge, Button, cn, type IdentityConfig, useSite } from '@dreamsite/baseline';
 import { CheckCircle2, Loader2, RefreshCw, Save, UserRound, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-
-interface IdentityPanelProps {
-  token: string;
-}
+import { apiFetch } from '../lib/api';
 
 interface IdentityResponse {
   configured: boolean;
@@ -86,25 +83,18 @@ async function readError(response: Response): Promise<string> {
   }
 }
 
-export function IdentityPanel({ token }: IdentityPanelProps) {
+export function IdentityPanel() {
   const { identity, setIdentity } = useSite();
   const [draft, setDraft] = useState<Draft>(() => toDraft(identity));
   const [status, setStatus] = useState<Status>(null);
   const [loading, setLoading] = useState<'load' | 'save' | null>(null);
 
   const load = useCallback(async () => {
-    if (!token.trim()) {
-      setStatus({ tone: 'info', text: '先填写管理令牌，再读取身份配置。' });
-      return;
-    }
-
     setLoading('load');
     setStatus(null);
 
     try {
-      const response = await fetch('/api/v1/admin/identity', {
-        headers: { 'X-Admin-Token': token },
-      });
+      const response = await apiFetch('/api/v1/admin/identity');
 
       if (!response.ok) {
         throw new Error(await readError(response));
@@ -124,9 +114,9 @@ export function IdentityPanel({ token }: IdentityPanelProps) {
     } finally {
       setLoading(null);
     }
-  }, [setIdentity, token]);
+  }, [setIdentity]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: load once with the initial admin token
+  // biome-ignore lint/correctness/useExhaustiveDependencies: load once on mount
   useEffect(() => {
     void load();
   }, []);
@@ -143,12 +133,8 @@ export function IdentityPanel({ token }: IdentityPanelProps) {
     setStatus(null);
 
     try {
-      const response = await fetch('/api/v1/admin/identity', {
+      const response = await apiFetch('/api/v1/admin/identity', {
         method: 'PUT',
-        headers: {
-          'content-type': 'application/json',
-          'X-Admin-Token': token,
-        },
         body: JSON.stringify(next),
       });
 

@@ -10,6 +10,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { apiFetch } from '../lib/api';
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? '';
 
@@ -58,7 +59,7 @@ function splitRecipients(value: string): string[] {
     .filter(Boolean);
 }
 
-export function NotificationPanel({ token }: { token: string }) {
+export function NotificationPanel() {
   const [enabled, setEnabled] = useState(false);
   const [lowThreshold, setLowThreshold] = useState(5);
   const [cooldownMinutes, setCooldownMinutes] = useState(60);
@@ -70,32 +71,17 @@ export function NotificationPanel({ token }: { token: string }) {
   const [status, setStatus] = useState<Status>(null);
   const [loading, setLoading] = useState<'load' | 'save' | 'test' | null>(null);
 
-  const request = useCallback(
-    async (path: string, init?: RequestInit) => {
-      const response = await fetch(`${API_BASE}${path}`, {
-        ...init,
-        headers: {
-          'content-type': 'application/json',
-          'X-Admin-Token': token,
-          ...init?.headers,
-        },
-      });
+  const request = useCallback(async (path: string, init?: RequestInit) => {
+    const response = await apiFetch(`${API_BASE}${path}`, init);
 
-      if (!response.ok) {
-        throw new Error(await readError(response));
-      }
-
-      return (await response.json()) as unknown;
-    },
-    [token],
-  );
-
-  const loadSettings = useCallback(async () => {
-    if (!token.trim()) {
-      setStatus({ tone: 'info', text: '先填写管理令牌，再读取通知配置。' });
-      return;
+    if (!response.ok) {
+      throw new Error(await readError(response));
     }
 
+    return (await response.json()) as unknown;
+  }, []);
+
+  const loadSettings = useCallback(async () => {
     setLoading('load');
     setStatus(null);
 
@@ -118,12 +104,12 @@ export function NotificationPanel({ token }: { token: string }) {
     } finally {
       setLoading(null);
     }
-  }, [request, token]);
+  }, [request]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: load when the admin token changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: load once on mount
   useEffect(() => {
     void loadSettings();
-  }, [token]);
+  }, []);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

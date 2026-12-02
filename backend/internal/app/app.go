@@ -9,6 +9,7 @@ import (
 
 	"dreamsite/backend/internal/admin"
 	"dreamsite/backend/internal/ai"
+	"dreamsite/backend/internal/auth"
 	"dreamsite/backend/internal/chat"
 	"dreamsite/backend/internal/config"
 	"dreamsite/backend/internal/httpx"
@@ -24,7 +25,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 )
 
-func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *identity.Service, *layout.Service, quota.HistoryStore, *notify.Service) {
+func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *identity.Service, *layout.Service, quota.HistoryStore, *notify.Service, *auth.Service) {
 	cipher, err := secrets.NewCipher(cfg.SecretKey)
 
 	if err != nil {
@@ -36,7 +37,7 @@ func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *id
 
 		if err != nil {
 			logger.Error("cannot create credential cipher; management disabled", "error", err)
-			return nil, nil, nil, quota.NewMemoryHistory(), nil
+			return nil, nil, nil, quota.NewMemoryHistory(), nil, nil
 		}
 	}
 
@@ -45,6 +46,7 @@ func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *id
 	var layoutStore layout.Store = layout.NewMemoryStore()
 	var historyStore quota.HistoryStore = quota.NewMemoryHistory()
 	var notifyStore notify.Store = notify.NewMemoryStore()
+	var authStore auth.Store = auth.NewMemoryStore()
 
 	if strings.TrimSpace(cfg.DatabaseURL) != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -59,6 +61,7 @@ func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *id
 			layoutStore = layout.NewPostgresStore(postgres.Pool())
 			historyStore = quota.NewPostgresHistory(postgres.Pool())
 			notifyStore = notify.NewPostgresStore(postgres.Pool())
+			authStore = auth.NewPostgresStore(postgres.Pool())
 			logger.Info("AI settings store ready", "store", "postgres")
 		}
 	} else {
@@ -68,6 +71,19 @@ func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *id
 	settingsService := settings.NewService(settingsStore, cipher)
 	identityService := identity.NewService(identityStore)
 	layoutService := layout.NewService(layoutStore)
+	authService := auth.NewService(authStore)
+
+	if cfg.IsDevelopment() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		err := authService.SeedDemo(ctx)
+		cancel()
+
+		if err != nil {
+			logger.Warn("seed demo account failed", "error", err)
+		} else {
+			logger.Info("demo account ready", "email", "demo@dreamsite.local")
+		}
+	}
 
 	if strings.TrimSpace(cfg.AI.BaseURL) != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -94,7 +110,7 @@ func newServices(cfg config.Config, logger *slog.Logger) (*settings.Service, *id
 		Username: cfg.SMTP.Username,
 		Password: cfg.SMTP.Password,
 		From:     cfg.SMTP.From,
-	}, logger)
+	}, logger), authService
 }
 
 func New(cfg config.Config, logger *slog.Logger) http.Handler {
@@ -115,7 +131,7 @@ func New(cfg config.Config, logger *slog.Logger) http.Handler {
 		})
 	})
 
-	settingsService, identityService, layoutService, historyStore, notifyService := newServices(cfg, logger)
+	settingsService, identityService, layoutService, historyStore, notifyService, authService := newServices(cfg, logger)
 	startQuotaMaintenance(historyStore, logger)
 
 	resolveProvider := func(ctx context.Context) (ai.ChatProvider, string, error) {
@@ -186,42 +202,54 @@ func New(cfg config.Config, logger *slog.Logger) http.Handler {
 		})
 		r.Post("/chat/stream", chat.StreamHandler(logger, resolveProvider))
 
-		if settingsService != nil {
-			adminHandler := admin.NewHandler(
-				settingsService,
-				identityService,
-				layoutService,
-				quota.NewClient(),
-				historyStore,
-				notifyService,
-				admin.Config{
-					SiteSlug:         cfg.SiteSlug,
-					QuotaSystemToken: cfg.AI.NewAPISystemToken,
-					QuotaUserID:      cfg.AI.NewAPIUserID,
-					PublicBaseURL:    cfg.PublicBaseURL,
-					WebBaseURL:       cfg.WebBaseURL,
-				},
-				logger,
-			)
+		if authService != nil {
+			authHandler := auth.NewHandler(authService, !cfg.IsDevelopment())
+			authMiddleware := auth.NewMiddleware(authService, cfg.AdminToken, cfg.SiteSlug)
 
-			r.Get("/oauth/callback", adminHandler.OAuthCallback)
+			r.Post("/auth/register", authHandler.Register)
+			r.Post("/auth/login", authHandler.Login)
+			r.Post("/auth/logout", authHandler.Logout)
+			r.Get("/auth/session", authHandler.Session)
+			r.Get("/me/sites", authHandler.ListSites)
+			r.Post("/me/sites", authHandler.CreateSite)
 
-			r.Route("/admin", func(r chi.Router) {
-				r.Use(admin.RequireToken(cfg.AdminToken))
-				r.Get("/ai-settings", adminHandler.Get)
-				r.Put("/ai-settings", adminHandler.Put)
-				r.Post("/ai-settings/test", adminHandler.Test)
-				r.Get("/identity", adminHandler.GetIdentity)
-				r.Put("/identity", adminHandler.PutIdentity)
-				r.Get("/layout", adminHandler.GetLayout)
-				r.Put("/layout", adminHandler.PutLayout)
-				r.Get("/quota", adminHandler.GetQuota)
-				r.Get("/quota/history", adminHandler.GetQuotaHistory)
-				r.Get("/notifications", adminHandler.GetNotifications)
-				r.Put("/notifications", adminHandler.PutNotifications)
-				r.Post("/notifications/test", adminHandler.TestNotification)
-				r.Post("/oauth/start", adminHandler.StartOAuth)
-			})
+			if settingsService != nil {
+				adminHandler := admin.NewHandler(
+					settingsService,
+					identityService,
+					layoutService,
+					quota.NewClient(),
+					historyStore,
+					notifyService,
+					admin.Config{
+						SiteSlug:         cfg.SiteSlug,
+						QuotaSystemToken: cfg.AI.NewAPISystemToken,
+						QuotaUserID:      cfg.AI.NewAPIUserID,
+						PublicBaseURL:    cfg.PublicBaseURL,
+						WebBaseURL:       cfg.WebBaseURL,
+					},
+					logger,
+				)
+
+				r.Get("/oauth/callback", adminHandler.OAuthCallback)
+
+				r.Route("/admin", func(r chi.Router) {
+					r.Use(authMiddleware.RequireSite)
+					r.Get("/ai-settings", adminHandler.Get)
+					r.Put("/ai-settings", adminHandler.Put)
+					r.Post("/ai-settings/test", adminHandler.Test)
+					r.Get("/identity", adminHandler.GetIdentity)
+					r.Put("/identity", adminHandler.PutIdentity)
+					r.Get("/layout", adminHandler.GetLayout)
+					r.Put("/layout", adminHandler.PutLayout)
+					r.Get("/quota", adminHandler.GetQuota)
+					r.Get("/quota/history", adminHandler.GetQuotaHistory)
+					r.Get("/notifications", adminHandler.GetNotifications)
+					r.Put("/notifications", adminHandler.PutNotifications)
+					r.Post("/notifications/test", adminHandler.TestNotification)
+					r.Post("/oauth/start", adminHandler.StartOAuth)
+				})
+			}
 		}
 	})
 

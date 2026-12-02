@@ -236,23 +236,26 @@ function QuotaSurface({ config }: { config: QuotaConfig }) {
 
   const load = useCallback(async () => {
     const token = sessionStorage.getItem(config.adminTokenKey);
+    const siteSlug = localStorage.getItem('dreamsite.siteSlug');
+    const headers: Record<string, string> = {};
 
-    if (!token) {
-      setError('仅站主可见：请先在 /manage 保存管理令牌，再刷新余量。');
-      setSnapshot(null);
-      setHistory([]);
-      return;
+    if (token) {
+      headers['X-Admin-Token'] = token;
+    }
+
+    if (siteSlug) {
+      headers['X-DS-Site'] = siteSlug;
     }
 
     setLoading(true);
 
     try {
-      const headers = { 'X-Admin-Token': token };
       const [response, historyResponse] = await Promise.all([
-        fetch(config.endpoint, { headers }),
-        fetch(`${config.historyEndpoint}?days=${config.historyDays}`, { headers }).catch(
-          () => null,
-        ),
+        fetch(config.endpoint, { headers, credentials: 'include' }),
+        fetch(`${config.historyEndpoint}?days=${config.historyDays}`, {
+          headers,
+          credentials: 'include',
+        }).catch(() => null),
       ]);
 
       if (!response.ok) {

@@ -9,11 +9,14 @@
 ```text
 users
   │ 1
+  ├── N user_sessions        # HttpOnly Cookie 会话
   │
   │ N
-sites ──1── site_ai_settings ──N── ai_bindings
+site_members ──N── sites ──1── site_ai_settings ──N── ai_bindings
   ├──1── site_identity      # 使用者 / 角色 / 欢迎语
-  └──1── site_layout        # 首页模块顺序 / 大小 / 显隐
+  ├──1── site_layout        # 首页模块顺序 / 大小 / 显隐
+  ├──1── site_notifications # 低余额通知
+  └──N── quota_snapshots / quota_daily
 ```
 
 ### users
@@ -21,9 +24,33 @@ sites ──1── site_ai_settings ──N── ai_bindings
 | 列 | 类型 | 说明 |
 | --- | --- | --- |
 | id | uuid pk | 用户 |
-| email | text unique | 后续登录使用 |
+| email | text unique | 登录邮箱 |
+| password_hash | text | PBKDF2-SHA256，格式 `pbkdf2-sha256$iter$salt$hash` |
 | display_name | text | 显示名 |
+| email_verified_at | timestamptz | 邮箱验证时间（预留） |
+| status | text | 默认 `active` |
+| created_at / updated_at | timestamptz | 时间戳 |
+
+### user_sessions
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| id | uuid pk | 会话 |
+| user_id | uuid fk users | 用户 |
+| token_hash | text unique | Cookie token 的 SHA-256 |
+| expires_at | timestamptz | 默认 30 天 |
+| created_at / last_seen_at | timestamptz | 时间戳 |
+
+### site_members
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| site_id | uuid fk sites | 站点 |
+| user_id | uuid fk users | 用户 |
+| role | text | `owner` / `editor` / `viewer` |
 | created_at | timestamptz | 创建时间 |
+
+主键 `(site_id, user_id)`。当前注册与创建站点都会自动写入 `owner`；`editor` / `viewer` 权限待后续接入。
 
 ### sites
 

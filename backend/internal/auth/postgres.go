@@ -1,0 +1,241 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type PostgresStore struct {
+	pool *pgxpool.Pool
+}
+
+func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
+	return &PostgresStore{pool: pool}
+}
+
+func (s *PostgresStore) CreateUser(ctx context.Context, email string, passwordHash string, displayName string) (User, error) {
+	var user User
+
+	err := s.pool.QueryRow(
+		ctx,
+		`INSERT INTO users (email, password_hash, display_name)
+		 VALUES ($1, $2, $3)
+		 RETURNING id::text, email, display_name, created_at`,
+		email,
+		passwordHash,
+		displayName,
+	).Scan(&user.ID, &user.Email, &user.DisplayName, &user.CreatedAt)
+
+	if err != nil {
+		return User{}, fmt.Errorf("create user: %w", err)
+	}
+
+	return user, nil
+}
+
+func (s *PostgresStore) FindUserByEmail(ctx context.Context, email string) (User, string, bool, error) {
+	var (
+		user         User
+		passwordHash string
+	)
+
+	err := s.pool.QueryRow(
+		ctx,
+		`SELECT id::text, email, display_name, created_at, password_hash
+		 FROM users WHERE lower(email) = lower($1)`,
+		email,
+	).Scan(&user.ID, &user.Email, &user.DisplayName, &user.CreatedAt, &passwordHash)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, "", false, nil
+	}
+
+	if err != nil {
+		return User{}, "", false, fmt.Errorf("find user by email: %w", err)
+	}
+
+	return user, passwordHash, true, nil
+}
+
+func (s *PostgresStore) FindUserByID(ctx context.Context, id string) (User, bool, error) {
+	var user User
+
+	err := s.pool.QueryRow(
+		ctx,
+		`SELECT id::text, email, display_name, created_at FROM users WHERE id = $1::uuid`,
+		id,
+	).Scan(&user.ID, &user.Email, &user.DisplayName, &user.CreatedAt)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, false, nil
+	}
+
+	if err != nil {
+		return User{}, false, fmt.Errorf("find user by id: %w", err)
+	}
+
+	return user, true, nil
+}
+
+func (s *PostgresStore) CreateSession(ctx context.Context, userID string, hash string, expiresAt time.Time) error {
+	_, err := s.pool.Exec(
+		ctx,
+		`INSERT INTO user_sessions (user_id, token_hash, expires_at)
+		 VALUES ($1::uuid, $2, $3)`,
+		userID,
+		hash,
+		expiresAt,
+	)
+
+	if err != nil {
+		return fmt.Errorf("create session: %w", err)
+	}
+
+	return nil
+}
+
+func (s *PostgresStore) FindSession(ctx context.Context, hash string) (User, bool, error) {
+	var user User
+
+	err := s.pool.QueryRow(
+		ctx,
+		`SELECT u.id::text, u.email, u.display_name, u.created_at
+		 FROM user_sessions s
+		 JOIN users u ON u.id = s.user_id
+		 WHERE s.token_hash = $1 AND s.expires_at > now()`,
+		hash,
+	).Scan(&user.ID, &user.Email, &user.DisplayName, &user.CreatedAt)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, false, nil
+	}
+
+	if err != nil {
+		return User{}, false, fmt.Errorf("find session: %w", err)
+	}
+
+	return user, true, nil
+}
+
+func (s *PostgresStore) DeleteSession(ctx context.Context, hash string) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM user_sessions WHERE token_hash = $1`, hash)
+
+	if err != nil {
+		return fmt.Errorf("delete session: %w", err)
+	}
+
+	return nil
+}
+
+func (s *PostgresStore) ListSites(ctx context.Context, userID string) ([]Site, error) {
+	rows, err := s.pool.Query(
+		ctx,
+		`SELECT s.id::text, s.slug, s.name, m.role, s.created_at
+		 FROM site_members m
+		 JOIN sites s ON s.id = m.site_id
+		 WHERE m.user_id = $1::uuid
+		 ORDER BY s.created_at ASC`,
+		userID,
+	)
+
+	if err != nil {
+		return nil, fmt.Errorf("list sites: %w", err)
+	}
+
+	defer rows.Close()
+
+	sites := make([]Site, 0)
+
+	for rows.Next() {
+		var site Site
+
+		if err := rows.Scan(&site.ID, &site.Slug, &site.Name, &site.Role, &site.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan site: %w", err)
+		}
+
+		sites = append(sites, site)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate sites: %w", err)
+	}
+
+	return sites, nil
+}
+
+func (s *PostgresStore) CreateSite(ctx context.Context, userID string, slug string, name string) (Site, error) {
+	tx, err := s.pool.Begin(ctx)
+
+	if err != nil {
+		return Site{}, fmt.Errorf("begin create site: %w", err)
+	}
+
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	var site Site
+
+	err = tx.QueryRow(
+		ctx,
+		`INSERT INTO sites (slug, name, owner_user_id)
+		 VALUES ($1, $2, $3::uuid)
+		 RETURNING id::text, slug, name, created_at`,
+		slug,
+		name,
+		userID,
+	).Scan(&site.ID, &site.Slug, &site.Name, &site.CreatedAt)
+
+	if err != nil {
+		return Site{}, fmt.Errorf("create site: %w", err)
+	}
+
+	_, err = tx.Exec(
+		ctx,
+		`INSERT INTO site_members (site_id, user_id, role)
+		 VALUES ($1::uuid, $2::uuid, 'owner')`,
+		site.ID,
+		userID,
+	)
+
+	if err != nil {
+		return Site{}, fmt.Errorf("create site membership: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Site{}, fmt.Errorf("commit create site: %w", err)
+	}
+
+	site.Role = "owner"
+
+	return site, nil
+}
+
+func (s *PostgresStore) SiteRole(ctx context.Context, userID string, slug string) (string, bool, error) {
+	var role string
+
+	err := s.pool.QueryRow(
+		ctx,
+		`SELECT m.role
+		 FROM site_members m
+		 JOIN sites s ON s.id = m.site_id
+		 WHERE m.user_id = $1::uuid AND s.slug = $2`,
+		userID,
+		slug,
+	).Scan(&role)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+
+	if err != nil {
+		return "", false, fmt.Errorf("load site role: %w", err)
+	}
+
+	return role, true, nil
+}

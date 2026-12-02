@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"dreamsite/backend/internal/auth"
 	"dreamsite/backend/internal/httpx"
 	"dreamsite/backend/internal/identity"
 	"dreamsite/backend/internal/layout"
@@ -73,7 +74,7 @@ type settingsResponse struct {
 }
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
-	public, found, err := h.service.Public(r.Context(), h.siteSlug)
+	public, found, err := h.service.Public(r.Context(), h.siteSlugFor(r))
 
 	if err != nil {
 		h.logger.Error("load AI settings", "error", err)
@@ -82,7 +83,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !found {
-		public = settings.Public{SiteSlug: h.siteSlug}
+		public = settings.Public{SiteSlug: h.siteSlugFor(r)}
 	}
 
 	httpx.JSON(w, http.StatusOK, settingsResponse{
@@ -99,7 +100,7 @@ func (h *Handler) Put(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	public, err := h.service.Save(r.Context(), h.siteSlug, input)
+	public, err := h.service.Save(r.Context(), h.siteSlugFor(r), input)
 
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "SETTINGS_INVALID", err.Error())
@@ -107,7 +108,7 @@ func (h *Handler) Put(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.logger.Info("AI settings updated",
-		"site", h.siteSlug,
+		"site", h.siteSlugFor(r),
 		"provider", public.Provider,
 		"base_url", public.BaseURL,
 		"model", public.Model,
@@ -131,7 +132,7 @@ func (h *Handler) GetIdentity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	value, found, err := h.identityService.Get(r.Context(), h.siteSlug)
+	value, found, err := h.identityService.Get(r.Context(), h.siteSlugFor(r))
 
 	if err != nil {
 		h.logger.Error("load site identity", "error", err)
@@ -158,7 +159,7 @@ func (h *Handler) PutIdentity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	value, err := h.identityService.Save(r.Context(), h.siteSlug, input)
+	value, err := h.identityService.Save(r.Context(), h.siteSlugFor(r), input)
 
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "IDENTITY_INVALID", err.Error())
@@ -166,7 +167,7 @@ func (h *Handler) PutIdentity(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.logger.Info("site identity updated",
-		"site", h.siteSlug,
+		"site", h.siteSlugFor(r),
 		"user", value.User.DisplayName,
 		"character", value.Character.Name,
 	)
@@ -188,7 +189,7 @@ func (h *Handler) GetLayout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	value, found, err := h.layoutService.Get(r.Context(), h.siteSlug)
+	value, found, err := h.layoutService.Get(r.Context(), h.siteSlugFor(r))
 
 	if err != nil {
 		h.logger.Error("load site layout", "error", err)
@@ -215,14 +216,14 @@ func (h *Handler) PutLayout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	value, err := h.layoutService.Save(r.Context(), h.siteSlug, input)
+	value, err := h.layoutService.Save(r.Context(), h.siteSlugFor(r), input)
 
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "LAYOUT_INVALID", err.Error())
 		return
 	}
 
-	h.logger.Info("site layout updated", "site", h.siteSlug, "tiles", len(value.Tiles))
+	h.logger.Info("site layout updated", "site", h.siteSlugFor(r), "tiles", len(value.Tiles))
 
 	httpx.JSON(w, http.StatusOK, layoutResponse{
 		Configured: true,
@@ -236,7 +237,7 @@ func (h *Handler) GetQuota(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resolved, found, err := h.service.Resolve(r.Context(), h.siteSlug)
+	resolved, found, err := h.service.Resolve(r.Context(), h.siteSlugFor(r))
 
 	if err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "QUOTA_SETTINGS_FAILED", "读取 AI 配置失败。")
@@ -278,24 +279,24 @@ func (h *Handler) GetQuota(w http.ResponseWriter, r *http.Request) {
 	})
 
 	if err != nil {
-		h.logger.Warn("load AI quota", "site", h.siteSlug, "error", err)
+		h.logger.Warn("load AI quota", "site", h.siteSlugFor(r), "error", err)
 		httpx.Error(w, http.StatusBadGateway, "QUOTA_UPSTREAM_FAILED", err.Error())
 		return
 	}
 
 	if h.quotaHistory != nil {
-		if err := h.quotaHistory.Append(r.Context(), h.siteSlug, snapshot); err != nil {
-			h.logger.Warn("record quota snapshot", "site", h.siteSlug, "error", err)
+		if err := h.quotaHistory.Append(r.Context(), h.siteSlugFor(r), snapshot); err != nil {
+			h.logger.Warn("record quota snapshot", "site", h.siteSlugFor(r), "error", err)
 		}
 	}
 
 	if h.notifyService != nil {
-		result, err := h.notifyService.Evaluate(r.Context(), h.siteSlug, snapshot)
+		result, err := h.notifyService.Evaluate(r.Context(), h.siteSlugFor(r), snapshot)
 
 		if err != nil {
-			h.logger.Warn("evaluate quota notification", "site", h.siteSlug, "error", err)
+			h.logger.Warn("evaluate quota notification", "site", h.siteSlugFor(r), "error", err)
 		} else if len(result.Sent) > 0 {
-			h.logger.Info("quota notification sent", "site", h.siteSlug, "channels", result.Sent)
+			h.logger.Info("quota notification sent", "site", h.siteSlugFor(r), "channels", result.Sent)
 		}
 	}
 
@@ -340,13 +341,13 @@ func (h *Handler) GetQuotaHistory(w http.ResponseWriter, r *http.Request) {
 	)
 
 	if days > quota.RetentionDays {
-		points, err = h.quotaHistory.ListDaily(r.Context(), h.siteSlug, since, 500)
+		points, err = h.quotaHistory.ListDaily(r.Context(), h.siteSlugFor(r), since, 500)
 	} else {
-		points, err = h.quotaHistory.List(r.Context(), h.siteSlug, since, 500)
+		points, err = h.quotaHistory.List(r.Context(), h.siteSlugFor(r), since, 500)
 	}
 
 	if err != nil {
-		h.logger.Error("load quota history", "site", h.siteSlug, "error", err)
+		h.logger.Error("load quota history", "site", h.siteSlugFor(r), "error", err)
 		httpx.Error(w, http.StatusInternalServerError, "QUOTA_HISTORY_FAILED", "读取余量历史失败。")
 		return
 	}
@@ -371,7 +372,7 @@ func (h *Handler) GetNotifications(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	public, found, err := h.notifyService.Public(r.Context(), h.siteSlug)
+	public, found, err := h.notifyService.Public(r.Context(), h.siteSlugFor(r))
 
 	if err != nil {
 		h.logger.Error("load notification settings", "error", err)
@@ -381,7 +382,7 @@ func (h *Handler) GetNotifications(w http.ResponseWriter, r *http.Request) {
 
 	if !found {
 		public = notify.Public{
-			SiteSlug:        h.siteSlug,
+			SiteSlug:        h.siteSlugFor(r),
 			LowThreshold:    5,
 			CooldownMinutes: 60,
 			WebhookFormat:   "generic",
@@ -405,7 +406,7 @@ func (h *Handler) PutNotifications(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	public, err := h.notifyService.Save(r.Context(), h.siteSlug, input)
+	public, err := h.notifyService.Save(r.Context(), h.siteSlugFor(r), input)
 
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "NOTIFICATIONS_INVALID", err.Error())
@@ -413,7 +414,7 @@ func (h *Handler) PutNotifications(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.logger.Info("notification settings updated",
-		"site", h.siteSlug,
+		"site", h.siteSlugFor(r),
 		"enabled", public.Enabled,
 		"has_webhook", public.HasWebhook,
 		"recipients", len(public.EmailRecipients),
@@ -434,7 +435,7 @@ func (h *Handler) TestNotification(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.notifyService.Test(r.Context(), h.siteSlug)
+	result, err := h.notifyService.Test(r.Context(), h.siteSlugFor(r))
 
 	if err != nil {
 		httpx.JSON(w, http.StatusOK, notificationTestResponse{OK: false, Result: result, Error: err.Error()})
@@ -451,7 +452,7 @@ func (h *Handler) StartOAuth(w http.ResponseWriter, r *http.Request) {
 	}
 
 	redirectURL := h.publicBaseURL + "/api/v1/oauth/callback"
-	authorizeURL, err := h.service.StartOAuth(r.Context(), h.siteSlug, redirectURL)
+	authorizeURL, err := h.service.StartOAuth(r.Context(), h.siteSlugFor(r), redirectURL)
 
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "OAUTH_START_FAILED", err.Error())
@@ -483,18 +484,18 @@ func (h *Handler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 
 	err := h.service.CompleteOAuth(
 		r.Context(),
-		h.siteSlug,
+		h.siteSlugFor(r),
 		strings.TrimSpace(query.Get("code")),
 		strings.TrimSpace(query.Get("state")),
 	)
 
 	if err != nil {
-		h.logger.Warn("OAuth callback failed", "site", h.siteSlug, "error", err)
+		h.logger.Warn("OAuth callback failed", "site", h.siteSlugFor(r), "error", err)
 		http.Redirect(w, r, target+"?oauth=error&message="+url.QueryEscape(err.Error()), http.StatusFound)
 		return
 	}
 
-	h.logger.Info("OAuth binding connected", "site", h.siteSlug)
+	h.logger.Info("OAuth binding connected", "site", h.siteSlugFor(r))
 	http.Redirect(w, r, target+"?oauth=success", http.StatusFound)
 }
 
@@ -506,10 +507,10 @@ func (h *Handler) Test(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.service.Test(r.Context(), h.siteSlug, input)
+	result, err := h.service.Test(r.Context(), h.siteSlugFor(r), input)
 
 	if err != nil {
-		h.logger.Warn("AI provider test failed", "site", h.siteSlug, "base_url", input.BaseURL, "error", err)
+		h.logger.Warn("AI provider test failed", "site", h.siteSlugFor(r), "base_url", input.BaseURL, "error", err)
 		httpx.JSON(w, http.StatusOK, map[string]any{
 			"ok":    false,
 			"error": err.Error(),
@@ -518,6 +519,14 @@ func (h *Handler) Test(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.JSON(w, http.StatusOK, result)
+}
+
+func (h *Handler) siteSlugFor(r *http.Request) string {
+	if info, ok := auth.SiteFromContext(r.Context()); ok && strings.TrimSpace(info.Slug) != "" {
+		return info.Slug
+	}
+
+	return h.siteSlug
 }
 
 func RequireToken(token string) func(http.Handler) http.Handler {

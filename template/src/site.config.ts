@@ -172,6 +172,7 @@ export const siteConfig = defineSite({
     },
   ],
   navigation: [
+    { label: '我的站点', href: '/sites', order: 80 },
     { label: '模块', href: '/modules', order: 100 },
     { label: '主题', href: '/themes', order: 110 },
     { label: '开始定制', href: '/start', order: 120 },
